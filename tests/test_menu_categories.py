@@ -104,7 +104,7 @@ class CategoryMethodsTest(unittest.TestCase):
             self.assertIn("миграция 16", str(ctx.exception))
 
     def test_server_error_texts(self):
-        cases = {"CATEGORY_EXISTS": "уже есть", "CATEGORY_NOT_FOUND": "Такой категории нет",
+        cases = {"CATEGORY_EXISTS": "уже есть", "CATEGORY_NOT_FOUND": "Категория не найдена",
                  "ADMIN_REQUIRED": "только администратору", "INVALID_CATEGORY": "от 1 до 50", "NOT_FOUND": "не найдена"}
         for message, fragment in cases.items():
             self.rpc.return_value.execute.side_effect = api_error(message)

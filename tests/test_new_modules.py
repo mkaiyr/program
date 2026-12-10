@@ -365,6 +365,19 @@ class FakeDB:
     def probe_features(self):
         return {"11 Надбавка": True, "12 Смены": False}
 
+    def probe_warehouse(self):
+        return {"19": True, "20": True, "21": True}
+
+    # вкладка «Товары и остатки» (этап B)
+    def load_stock_products(self):
+        return []
+
+    def load_stock_units(self):
+        return []
+
+    def load_stock_categories(self):
+        return []
+
 
 class ScreensTest(unittest.TestCase):
     @classmethod

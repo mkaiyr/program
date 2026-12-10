@@ -1,0 +1,2561 @@
+{
+  "about": "Сценарии складской логики, версия 2 (D14: 6 знаков; D17: движения после ввода факта; Q8: кассир видит только названия; D16: manual_required). Первые 19 сценариев — исходные (те же входы), далее новые. Числа сравниваются ПО ЗНАЧЕНИЮ (Decimal), а не по строке. Шаги: sell, cancel (cooking необязателен: берётся необратимая отметка), cook, order_info, return, writeoff, status, receipt, count (разовый), count_open/count_set/count_confirm, recipe. Поле role: cashier (по умолчанию) или admin.",
+  "units": [
+    {
+      "qty": "1.5",
+      "from": "кг",
+      "to": "г",
+      "expect": "1500.000000"
+    },
+    {
+      "qty": "250",
+      "from": "мл",
+      "to": "л",
+      "expect": "0.250000"
+    },
+    {
+      "qty": "3",
+      "from": "шт",
+      "to": "шт.",
+      "expect": "3.000000"
+    },
+    {
+      "qty": "0.0004",
+      "from": "кг",
+      "to": "г",
+      "expect": "0.400000"
+    },
+    {
+      "qty": "1",
+      "from": "кг",
+      "to": "шт",
+      "error": "UNIT_MISMATCH"
+    },
+    {
+      "qty": "1",
+      "from": "л",
+      "to": "г",
+      "error": "UNIT_MISMATCH"
+    },
+    {
+      "qty": "1",
+      "from": "фунт",
+      "to": "г",
+      "error": "UNKNOWN_UNIT"
+    },
+    {
+      "qty": "0.4",
+      "from": "г",
+      "to": "кг",
+      "expect": "0.000400"
+    },
+    {
+      "qty": "0.0004",
+      "from": "г",
+      "to": "кг",
+      "expect": "0.000000"
+    },
+    {
+      "qty": "0.0005",
+      "from": "г",
+      "to": "кг",
+      "expect": "0.000001"
+    },
+    {
+      "qty": "1.2345675",
+      "from": "кг",
+      "to": "кг",
+      "expect": "1.234568"
+    }
+  ],
+  "common": {
+    "products": {
+      "bun": {
+        "unit": "шт",
+        "stock": "100"
+      },
+      "meat": {
+        "unit": "кг",
+        "stock": "10"
+      },
+      "cheese": {
+        "unit": "г",
+        "stock": "2000"
+      },
+      "sauce": {
+        "unit": "мл",
+        "stock": "5000"
+      }
+    },
+    "recipes": {
+      "burger": [
+        {
+          "product_id": "bun",
+          "qty": "1",
+          "unit": "шт"
+        },
+        {
+          "product_id": "meat",
+          "qty": "150",
+          "unit": "г"
+        },
+        {
+          "product_id": "cheese",
+          "qty": "20",
+          "unit": "г"
+        },
+        {
+          "product_id": "sauce",
+          "qty": "30",
+          "unit": "мл"
+        }
+      ],
+      "tea": []
+    }
+  },
+  "scenarios": [
+    {
+      "name": "продажа списывает по карте с пересчётом единиц",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 1,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "deducted": {
+              "bun": "2.000000",
+              "meat": "0.300000",
+              "cheese": "40.000000",
+              "sauce": "60.000000"
+            },
+            "missing_recipe": []
+          }
+        }
+      ],
+      "stock": {
+        "bun": "98.000000",
+        "meat": "9.700000",
+        "cheese": "1960.000000",
+        "sauce": "4940.000000"
+      },
+      "ledger_len": 4
+    },
+    {
+      "name": "повторная обработка заказа не списывает второй раз",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 7,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "sell",
+          "order_id": 7,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": true
+          }
+        }
+      ],
+      "stock": {
+        "bun": "99.000000",
+        "meat": "9.850000",
+        "cheese": "1980.000000",
+        "sauce": "4970.000000"
+      },
+      "ledger_len": 4
+    },
+    {
+      "name": "нехватка одного продукта отклоняет заказ целиком",
+      "products": {
+        "bun": {
+          "unit": "шт",
+          "stock": "100"
+        },
+        "meat": {
+          "unit": "кг",
+          "stock": "0.2"
+        },
+        "cheese": {
+          "unit": "г",
+          "stock": "2000"
+        },
+        "sauce": {
+          "unit": "мл",
+          "stock": "5000"
+        }
+      },
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 2,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "error": "INSUFFICIENT_STOCK",
+            "short": [
+              "meat"
+            ]
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "0.200000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 0
+    },
+    {
+      "name": "блюдо без технологической карты ничего не списывает и попадает в предупреждение",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 3,
+          "items": [
+            {
+              "dish_id": "tea",
+              "qty": 3
+            },
+            {
+              "dish_id": "burger",
+              "qty": 1
+            },
+            {
+              "dish_id": "unknown",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "missing_recipe": [
+              "tea",
+              "unknown"
+            ],
+            "deducted": {
+              "bun": "1.000000",
+              "meat": "0.150000",
+              "cheese": "20.000000",
+              "sauce": "30.000000"
+            }
+          }
+        }
+      ],
+      "stock": {
+        "bun": "99.000000",
+        "meat": "9.850000",
+        "cheese": "1980.000000",
+        "sauce": "4970.000000"
+      },
+      "ledger_len": 4
+    },
+    {
+      "name": "поступление увеличивает остаток один раз, суммирует строки",
+      "steps": [
+        {
+          "op": "receipt",
+          "id": 10,
+          "lines": [
+            {
+              "product_id": "meat",
+              "qty": "5",
+              "unit": "кг",
+              "unit_price": "2500"
+            },
+            {
+              "product_id": "cheese",
+              "qty": "500",
+              "unit": "г",
+              "unit_price": "4.5"
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "total": "14750.00"
+          }
+        },
+        {
+          "op": "receipt",
+          "id": 10,
+          "lines": [
+            {
+              "product_id": "meat",
+              "qty": "5",
+              "unit": "кг",
+              "unit_price": "2500"
+            },
+            {
+              "product_id": "cheese",
+              "qty": "500",
+              "unit": "г",
+              "unit_price": "4.5"
+            }
+          ],
+          "expect": {
+            "duplicate": true
+          }
+        },
+        {
+          "op": "receipt",
+          "id": 10,
+          "lines": [
+            {
+              "product_id": "meat",
+              "qty": "6",
+              "unit": "кг",
+              "unit_price": "2500"
+            }
+          ],
+          "expect": {
+            "error": "IDEMPOTENCY_KEY_REUSED"
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "15.000000",
+        "cheese": "2500.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 2
+    },
+    {
+      "name": "поступление в другой единице пересчитывается в единицу склада",
+      "steps": [
+        {
+          "op": "receipt",
+          "id": 11,
+          "lines": [
+            {
+              "product_id": "cheese",
+              "qty": "2",
+              "unit": "кг",
+              "unit_price": "3000"
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "total": "6000.00"
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "10.000000",
+        "cheese": "4000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 1
+    },
+    {
+      "name": "поступление с неверной строкой отклоняется целиком",
+      "steps": [
+        {
+          "op": "receipt",
+          "id": 12,
+          "lines": [
+            {
+              "product_id": "meat",
+              "qty": "1",
+              "unit": "кг",
+              "unit_price": "100"
+            },
+            {
+              "product_id": "cheese",
+              "qty": "-5",
+              "unit": "г",
+              "unit_price": "1"
+            }
+          ],
+          "expect": {
+            "error": "INVALID_LINE"
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "10.000000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 0
+    },
+    {
+      "name": "инвентаризация пишет корректировку с причиной и не повторяется",
+      "steps": [
+        {
+          "op": "count",
+          "id": 20,
+          "lines": [
+            {
+              "product_id": "bun",
+              "actual": "98",
+              "reason": "бой при хранении"
+            },
+            {
+              "product_id": "meat",
+              "actual": "10"
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "diffs": {
+              "bun": "-2.000000",
+              "meat": "0.000000"
+            }
+          }
+        },
+        {
+          "op": "count",
+          "id": 20,
+          "lines": [
+            {
+              "product_id": "bun",
+              "actual": "50",
+              "reason": "x"
+            }
+          ],
+          "expect": {
+            "duplicate": true
+          }
+        }
+      ],
+      "stock": {
+        "bun": "98.000000",
+        "meat": "10.000000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 1
+    },
+    {
+      "name": "расхождение без причины и отрицательный факт отклоняются",
+      "steps": [
+        {
+          "op": "count",
+          "id": 21,
+          "lines": [
+            {
+              "product_id": "bun",
+              "actual": "90"
+            }
+          ],
+          "expect": {
+            "error": "REASON_REQUIRED"
+          }
+        },
+        {
+          "op": "count",
+          "id": 22,
+          "lines": [
+            {
+              "product_id": "bun",
+              "actual": "-1",
+              "reason": "ошибка"
+            }
+          ],
+          "expect": {
+            "error": "NEGATIVE_ACTUAL"
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "10.000000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 0
+    },
+    {
+      "name": "после продажи остаток можно довести до нуля, но не ниже",
+      "products": {
+        "bun": {
+          "unit": "шт",
+          "stock": "2"
+        },
+        "meat": {
+          "unit": "кг",
+          "stock": "0.3"
+        },
+        "cheese": {
+          "unit": "г",
+          "stock": "40"
+        },
+        "sauce": {
+          "unit": "мл",
+          "stock": "60"
+        }
+      },
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 5,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "sell",
+          "order_id": 6,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "error": "INSUFFICIENT_STOCK"
+          }
+        }
+      ],
+      "stock": {
+        "bun": "0.000000",
+        "meat": "0.000000",
+        "cheese": "0.000000",
+        "sauce": "0.000000"
+      },
+      "ledger_len": 4
+    },
+    {
+      "name": "принятие заказа сайта списывает один раз; повторное принятие ничего не списывает",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 30,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "deducted": {
+              "bun": "2.000000",
+              "meat": "0.300000",
+              "cheese": "40.000000",
+              "sauce": "60.000000"
+            }
+          }
+        },
+        {
+          "op": "sell",
+          "order_id": 30,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "duplicate": true
+          }
+        }
+      ],
+      "stock": {
+        "bun": "98.000000",
+        "meat": "9.700000",
+        "cheese": "1960.000000",
+        "sauce": "4940.000000"
+      },
+      "ledger_len": 4
+    },
+    {
+      "name": "отмена до начала приготовления возвращает всё списанное один раз",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 4,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 3
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "cancel",
+          "order_id": 4,
+          "cooking": false,
+          "expect": {
+            "duplicate": false,
+            "restored": {
+              "bun": "3.000000",
+              "meat": "0.450000",
+              "cheese": "60.000000",
+              "sauce": "90.000000"
+            },
+            "manual_required": false
+          }
+        },
+        {
+          "op": "cancel",
+          "order_id": 4,
+          "cooking": false,
+          "expect": {
+            "duplicate": true
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "10.000000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 8
+    },
+    {
+      "name": "отмена после начала приготовления ничего не возвращает автоматически",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 5,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "cancel",
+          "order_id": 5,
+          "cooking": true,
+          "expect": {
+            "duplicate": false,
+            "restored": {},
+            "manual_required": true
+          }
+        }
+      ],
+      "stock": {
+        "bun": "98.000000",
+        "meat": "9.700000",
+        "cheese": "1960.000000",
+        "sauce": "4940.000000"
+      },
+      "ledger_len": 4
+    },
+    {
+      "name": "после начала приготовления возвращаются только указанные пригодные продукты, с причиной и в пределах списанного",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 6,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "cancel",
+          "order_id": 6,
+          "cooking": true,
+          "expect": {
+            "manual_required": true
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 6,
+          "ref": "r1",
+          "reason": "булочки не вскрыты",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 2
+            },
+            {
+              "product_id": "sauce",
+              "qty": 40
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "restored": {
+              "bun": "2.000000",
+              "sauce": "40.000000"
+            }
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 6,
+          "ref": "r1",
+          "reason": "булочки не вскрыты",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 2
+            },
+            {
+              "product_id": "sauce",
+              "qty": 40
+            }
+          ],
+          "expect": {
+            "duplicate": true
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 6,
+          "ref": "r1",
+          "reason": "булочки не вскрыты",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "error": "IDEMPOTENCY_KEY_REUSED"
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 6,
+          "ref": "r1",
+          "reason": "другая причина",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 2
+            },
+            {
+              "product_id": "sauce",
+              "qty": 40
+            }
+          ],
+          "expect": {
+            "error": "IDEMPOTENCY_KEY_REUSED"
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 6,
+          "ref": "r2",
+          "reason": "ещё",
+          "lines": [
+            {
+              "product_id": "sauce",
+              "qty": 30
+            }
+          ],
+          "expect": {
+            "error": "RETURN_EXCEEDS"
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 6,
+          "ref": "r3",
+          "reason": "",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "error": "REASON_REQUIRED"
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "9.700000",
+        "cheese": "1960.000000",
+        "sauce": "4980.000000"
+      },
+      "ledger_len": 6
+    },
+    {
+      "name": "возврат готового заказа: без автоматического возврата продуктов, только по явной операции",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 7,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "cancel",
+          "order_id": 7,
+          "cooking": true,
+          "expect": {
+            "restored": {},
+            "manual_required": true
+          }
+        }
+      ],
+      "stock": {
+        "bun": "99.000000",
+        "meat": "9.850000",
+        "cheese": "1980.000000",
+        "sauce": "4970.000000"
+      },
+      "ledger_len": 4
+    },
+    {
+      "name": "возврат не может превысить списанное, даже по нескольким операциям",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 8,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 8,
+          "ref": "a",
+          "reason": "ок",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 8,
+          "ref": "b",
+          "reason": "ок",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "error": "RETURN_EXCEEDS"
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "9.850000",
+        "cheese": "1980.000000",
+        "sauce": "4970.000000"
+      },
+      "ledger_len": 5
+    },
+    {
+      "name": "после возврата отмена до приготовления возвращает только остаток списанного",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 9,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 9,
+          "ref": "a",
+          "reason": "ок",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "cancel",
+          "order_id": 9,
+          "cooking": false,
+          "expect": {
+            "duplicate": false,
+            "restored": {
+              "bun": "1.000000",
+              "meat": "0.300000",
+              "cheese": "40.000000",
+              "sauce": "60.000000"
+            }
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "10.000000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 9
+    },
+    {
+      "name": "списание потерь: причина обязательна, не больше остатка, повтор по ключу не меняет",
+      "steps": [
+        {
+          "op": "writeoff",
+          "ref": "w1",
+          "product_id": "meat",
+          "qty": "1.5",
+          "reason": "испортилось",
+          "expect": {
+            "duplicate": false,
+            "written_off": "1.500000"
+          }
+        },
+        {
+          "op": "writeoff",
+          "ref": "w1",
+          "product_id": "meat",
+          "qty": "1.5",
+          "reason": "испортилось",
+          "expect": {
+            "duplicate": true
+          }
+        },
+        {
+          "op": "writeoff",
+          "ref": "w2",
+          "product_id": "meat",
+          "qty": "0.5",
+          "reason": "",
+          "expect": {
+            "error": "REASON_REQUIRED"
+          }
+        },
+        {
+          "op": "writeoff",
+          "ref": "w3",
+          "product_id": "meat",
+          "qty": "99",
+          "reason": "ошибка",
+          "expect": {
+            "error": "INSUFFICIENT_STOCK"
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "8.500000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 1
+    },
+    {
+      "name": "складской статус блюда для кассы: хватает, не хватает, нет карты",
+      "products": {
+        "bun": {
+          "unit": "шт",
+          "stock": "100"
+        },
+        "meat": {
+          "unit": "кг",
+          "stock": "0.1"
+        },
+        "cheese": {
+          "unit": "г",
+          "stock": "2000"
+        },
+        "sauce": {
+          "unit": "мл",
+          "stock": "5000"
+        }
+      },
+      "steps": [
+        {
+          "op": "status",
+          "dish_id": "burger",
+          "qty": 1,
+          "expect": {
+            "status": "insufficient",
+            "short": [
+              "meat"
+            ]
+          }
+        },
+        {
+          "op": "status",
+          "dish_id": "tea",
+          "qty": 1,
+          "expect": {
+            "status": "no_recipe",
+            "short": []
+          }
+        },
+        {
+          "op": "status",
+          "dish_id": "unknown",
+          "qty": 1,
+          "expect": {
+            "status": "no_recipe",
+            "short": []
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "0.100000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 0
+    },
+    {
+      "name": "D14: малый расход в крупной единице суммируется без потери (0.4 г × 3 = 0.001200 кг)",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 40,
+          "items": [
+            {
+              "dish_id": "dish_salt",
+              "qty": 3
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "deducted": {
+              "salt": "0.001200"
+            },
+            "missing_recipe": []
+          }
+        }
+      ],
+      "stock": {
+        "salt": "0.998800"
+      },
+      "ledger_len": 1,
+      "products": {
+        "salt": {
+          "unit": "кг",
+          "stock": "1"
+        }
+      },
+      "recipes": {
+        "dish_salt": [
+          {
+            "product_id": "salt",
+            "qty": "0.4",
+            "unit": "г"
+          }
+        ]
+      }
+    },
+    {
+      "name": "D14: перевод единиц один раз после суммирования (0.3335 г × 3 → 0.001001 кг, а не 0.001002)",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 41,
+          "items": [
+            {
+              "dish_id": "bread",
+              "qty": 3
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "deducted": {
+              "flour": "0.001001"
+            },
+            "missing_recipe": []
+          }
+        }
+      ],
+      "stock": {
+        "flour": "0.998999"
+      },
+      "ledger_len": 1,
+      "products": {
+        "flour": {
+          "unit": "кг",
+          "stock": "1"
+        }
+      },
+      "recipes": {
+        "bread": [
+          {
+            "product_id": "flour",
+            "qty": "0.3335",
+            "unit": "г"
+          }
+        ]
+      }
+    },
+    {
+      "name": "D14: проверка строки технологической карты (слишком малое количество, разные величины, неизвестная единица)",
+      "steps": [
+        {
+          "op": "recipe",
+          "lines": [
+            {
+              "product_id": "salt",
+              "qty": "0.0004",
+              "unit": "г"
+            }
+          ],
+          "expect": {
+            "error": "RECIPE_QTY_TOO_SMALL"
+          }
+        },
+        {
+          "op": "recipe",
+          "lines": [
+            {
+              "product_id": "salt",
+              "qty": "0.0005",
+              "unit": "г"
+            }
+          ],
+          "expect": {
+            "per_portion": {
+              "salt": "0.000001"
+            }
+          }
+        },
+        {
+          "op": "recipe",
+          "lines": [
+            {
+              "product_id": "salt",
+              "qty": "1",
+              "unit": "шт"
+            }
+          ],
+          "expect": {
+            "error": "UNIT_MISMATCH"
+          }
+        },
+        {
+          "op": "recipe",
+          "lines": [
+            {
+              "product_id": "salt",
+              "qty": "1",
+              "unit": "фунт"
+            }
+          ],
+          "expect": {
+            "error": "UNKNOWN_UNIT"
+          }
+        },
+        {
+          "op": "recipe",
+          "lines": [
+            {
+              "product_id": "salt",
+              "qty": "0",
+              "unit": "г"
+            }
+          ],
+          "expect": {
+            "error": "INVALID_LINE"
+          }
+        }
+      ],
+      "stock": {
+        "salt": "1.000000"
+      },
+      "ledger_len": 0,
+      "products": {
+        "salt": {
+          "unit": "кг",
+          "stock": "1"
+        }
+      }
+    },
+    {
+      "name": "Q8: кассир видит только названия ВСЕХ недостающих продуктов, администратор — ещё и количества",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 42,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 1
+            }
+          ],
+          "role": "cashier",
+          "expect": {
+            "error": "INSUFFICIENT_STOCK",
+            "short": [
+              "cheese",
+              "meat"
+            ],
+            "short_fields": [
+              "name",
+              "product_id"
+            ]
+          }
+        },
+        {
+          "op": "sell",
+          "order_id": 42,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 1
+            }
+          ],
+          "role": "admin",
+          "expect": {
+            "error": "INSUFFICIENT_STOCK",
+            "short": [
+              "cheese",
+              "meat"
+            ],
+            "short_fields": [
+              "have",
+              "name",
+              "need",
+              "product_id"
+            ]
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "0.100000",
+        "cheese": "5.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 0,
+      "products": {
+        "bun": {
+          "unit": "шт",
+          "stock": "100",
+          "name": "Булочка"
+        },
+        "meat": {
+          "unit": "кг",
+          "stock": "0.1",
+          "name": "Мясо"
+        },
+        "cheese": {
+          "unit": "г",
+          "stock": "5",
+          "name": "Сыр"
+        },
+        "sauce": {
+          "unit": "мл",
+          "stock": "5000",
+          "name": "Соус"
+        }
+      }
+    },
+    {
+      "name": "Q8: складской статус блюда — кассиру без количеств, администратору с количествами",
+      "steps": [
+        {
+          "op": "status",
+          "dish_id": "burger",
+          "qty": 1,
+          "role": "cashier",
+          "expect": {
+            "status": "insufficient",
+            "short": [
+              "cheese",
+              "meat"
+            ],
+            "short_fields": [
+              "name",
+              "product_id"
+            ]
+          }
+        },
+        {
+          "op": "status",
+          "dish_id": "burger",
+          "qty": 1,
+          "role": "admin",
+          "expect": {
+            "status": "insufficient",
+            "short": [
+              "cheese",
+              "meat"
+            ],
+            "short_fields": [
+              "have",
+              "name",
+              "need",
+              "product_id"
+            ]
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "0.100000",
+        "cheese": "5.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 0,
+      "products": {
+        "bun": {
+          "unit": "шт",
+          "stock": "100",
+          "name": "Булочка"
+        },
+        "meat": {
+          "unit": "кг",
+          "stock": "0.1",
+          "name": "Мясо"
+        },
+        "cheese": {
+          "unit": "г",
+          "stock": "5",
+          "name": "Сыр"
+        },
+        "sauce": {
+          "unit": "мл",
+          "stock": "5000",
+          "name": "Соус"
+        }
+      }
+    },
+    {
+      "name": "D16: manual_required — аннулирован, приготовление началось, есть невозвращённое списание; после ручного возврата снимается",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 50,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "cook",
+          "order_id": 50,
+          "via": "station",
+          "expect": {
+            "cooking_started": true,
+            "first": true
+          }
+        },
+        {
+          "op": "cancel",
+          "order_id": 50,
+          "expect": {
+            "duplicate": false,
+            "restored": {},
+            "manual_required": true
+          }
+        },
+        {
+          "op": "order_info",
+          "order_id": 50,
+          "expect": {
+            "deducted": true,
+            "warning": null,
+            "auto_cancelled": false,
+            "voided": true,
+            "manual_required": true
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 50,
+          "ref": "r1",
+          "reason": "не вскрыто",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 2
+            },
+            {
+              "product_id": "meat",
+              "qty": "0.3"
+            },
+            {
+              "product_id": "cheese",
+              "qty": 40
+            },
+            {
+              "product_id": "sauce",
+              "qty": 60
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "restored": {
+              "bun": "2",
+              "meat": "0.3",
+              "cheese": "40",
+              "sauce": "60"
+            }
+          }
+        },
+        {
+          "op": "order_info",
+          "order_id": 50,
+          "expect": {
+            "deducted": true,
+            "warning": null,
+            "auto_cancelled": false,
+            "voided": true,
+            "manual_required": false
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "10.000000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 8
+    },
+    {
+      "name": "D16: автовозврат до начала — manual_required = false и auto_cancelled = true",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 53,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "cancel",
+          "order_id": 53,
+          "expect": {
+            "duplicate": false,
+            "manual_required": false
+          }
+        },
+        {
+          "op": "order_info",
+          "order_id": 53,
+          "expect": {
+            "deducted": true,
+            "warning": null,
+            "auto_cancelled": true,
+            "voided": true,
+            "manual_required": false
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "10.000000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 8
+    },
+    {
+      "name": "Отметка начала приготовления необратима: принудительная выдача ставит её, повторная отметка ничего не меняет, отмена с cooking=false всё равно без автовозврата",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 51,
+          "items": [
+            {
+              "dish_id": "tea",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "deducted": {},
+            "missing_recipe": [
+              "tea"
+            ]
+          }
+        },
+        {
+          "op": "cook",
+          "order_id": 51,
+          "via": "force_ready",
+          "expect": {
+            "cooking_started": true,
+            "first": true
+          }
+        },
+        {
+          "op": "cancel",
+          "order_id": 51,
+          "cooking": false,
+          "expect": {
+            "duplicate": false,
+            "restored": {},
+            "manual_required": false
+          }
+        },
+        {
+          "op": "order_info",
+          "order_id": 51,
+          "expect": {
+            "deducted": true,
+            "warning": {
+              "no_recipe": [
+                "tea"
+              ]
+            },
+            "auto_cancelled": false,
+            "voided": true,
+            "manual_required": false
+          }
+        },
+        {
+          "op": "sell",
+          "order_id": 52,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "cook",
+          "order_id": 52,
+          "via": "station",
+          "expect": {
+            "cooking_started": true,
+            "first": true
+          }
+        },
+        {
+          "op": "cook",
+          "order_id": 52,
+          "via": "station",
+          "expect": {
+            "cooking_started": true,
+            "first": false
+          }
+        },
+        {
+          "op": "cancel",
+          "order_id": 52,
+          "cooking": false,
+          "expect": {
+            "duplicate": false,
+            "restored": {},
+            "manual_required": true
+          }
+        }
+      ],
+      "stock": {
+        "bun": "99.000000",
+        "meat": "9.850000",
+        "cheese": "1980.000000",
+        "sauce": "4970.000000"
+      },
+      "ledger_len": 4
+    },
+    {
+      "name": "D17: продажа между вводом факта и подтверждением сохраняется (итог = факт + движения после ввода)",
+      "steps": [
+        {
+          "op": "count_open",
+          "id": 30,
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "count_set",
+          "id": 30,
+          "product_id": "bun",
+          "actual": "98",
+          "reason": "бой при хранении",
+          "expect": {}
+        },
+        {
+          "op": "sell",
+          "order_id": 54,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 5
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "count_confirm",
+          "id": 30,
+          "expect": {
+            "duplicate": false,
+            "diffs": {
+              "bun": "-2"
+            },
+            "adjusted": 1
+          }
+        },
+        {
+          "op": "count_confirm",
+          "id": 30,
+          "expect": {
+            "duplicate": true
+          }
+        }
+      ],
+      "stock": {
+        "bun": "93.000000",
+        "meat": "9.250000",
+        "cheese": "1900.000000",
+        "sauce": "4850.000000"
+      },
+      "ledger_len": 5
+    },
+    {
+      "name": "D17: повторный ввод строки обновляет остаток на момент ввода",
+      "steps": [
+        {
+          "op": "count_open",
+          "id": 31,
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "count_set",
+          "id": 31,
+          "product_id": "bun",
+          "actual": "98",
+          "reason": "первый подсчёт",
+          "expect": {}
+        },
+        {
+          "op": "sell",
+          "order_id": 55,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 5
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "count_set",
+          "id": 31,
+          "product_id": "bun",
+          "actual": "90",
+          "reason": "пересчёт после продажи",
+          "expect": {}
+        },
+        {
+          "op": "count_confirm",
+          "id": 31,
+          "expect": {
+            "duplicate": false,
+            "diffs": {
+              "bun": "-5"
+            },
+            "adjusted": 1
+          }
+        }
+      ],
+      "stock": {
+        "bun": "90.000000",
+        "meat": "9.250000",
+        "cheese": "1900.000000",
+        "sauce": "4850.000000"
+      },
+      "ledger_len": 5
+    },
+    {
+      "name": "D17: если после ввода продажи уводят итог ниже нуля — COUNT_CONFLICT, ничего не проведено, документ остаётся черновиком",
+      "steps": [
+        {
+          "op": "count_open",
+          "id": 32,
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "count_set",
+          "id": 32,
+          "product_id": "bun",
+          "actual": "0",
+          "reason": "ревизия",
+          "expect": {}
+        },
+        {
+          "op": "sell",
+          "order_id": 56,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 5
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "count_confirm",
+          "id": 32,
+          "expect": {
+            "error": "COUNT_CONFLICT"
+          }
+        }
+      ],
+      "stock": {
+        "bun": "5.000000",
+        "meat": "9.250000",
+        "cheese": "1900.000000",
+        "sauce": "4850.000000"
+      },
+      "ledger_len": 4,
+      "products": {
+        "bun": {
+          "unit": "шт",
+          "stock": "10"
+        },
+        "meat": {
+          "unit": "кг",
+          "stock": "10"
+        },
+        "cheese": {
+          "unit": "г",
+          "stock": "2000"
+        },
+        "sauce": {
+          "unit": "мл",
+          "stock": "5000"
+        }
+      }
+    },
+    {
+      "name": "D17: расхождения при вводе нет, но движения были — корректировка не создаётся",
+      "steps": [
+        {
+          "op": "count_open",
+          "id": 33,
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "count_set",
+          "id": 33,
+          "product_id": "bun",
+          "actual": "100",
+          "expect": {}
+        },
+        {
+          "op": "sell",
+          "order_id": 57,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "count_confirm",
+          "id": 33,
+          "expect": {
+            "duplicate": false,
+            "diffs": {
+              "bun": "0"
+            },
+            "adjusted": 0
+          }
+        }
+      ],
+      "stock": {
+        "bun": "98.000000",
+        "meat": "9.700000",
+        "cheese": "1960.000000",
+        "sauce": "4940.000000"
+      },
+      "ledger_len": 4
+    },
+    {
+      "name": "D17: всё или ничего — пока у одной строки нет причины, не проводится ни одна; после добавления причины документ подтверждается",
+      "steps": [
+        {
+          "op": "count_open",
+          "id": 34,
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "count_set",
+          "id": 34,
+          "product_id": "bun",
+          "actual": "98",
+          "reason": "бой",
+          "expect": {}
+        },
+        {
+          "op": "count_set",
+          "id": 34,
+          "product_id": "meat",
+          "actual": "9",
+          "expect": {}
+        },
+        {
+          "op": "count_confirm",
+          "id": 34,
+          "expect": {
+            "error": "REASON_REQUIRED"
+          }
+        },
+        {
+          "op": "count_set",
+          "id": 34,
+          "product_id": "meat",
+          "actual": "9",
+          "reason": "усушка",
+          "expect": {}
+        },
+        {
+          "op": "count_confirm",
+          "id": 34,
+          "expect": {
+            "duplicate": false,
+            "diffs": {
+              "bun": "-2",
+              "meat": "-1"
+            },
+            "adjusted": 2
+          }
+        }
+      ],
+      "stock": {
+        "bun": "98.000000",
+        "meat": "9.000000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 2
+    },
+    {
+      "name": "19–22: отмена поступления возвращает остаток, если товар не израсходован; повторная отмена ничего не меняет",
+      "steps": [
+        {
+          "op": "receipt",
+          "id": 10,
+          "lines": [
+            {
+              "product_id": "meat",
+              "qty": "5",
+              "unit": "кг",
+              "unit_price": "2500"
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "total": "12500.00"
+          }
+        },
+        {
+          "op": "cancel_receipt",
+          "id": 10,
+          "reason": "ошибочная накладная",
+          "expect": {
+            "duplicate": false,
+            "status": "cancelled"
+          }
+        },
+        {
+          "op": "cancel_receipt",
+          "id": 10,
+          "reason": "ошибочная накладная",
+          "expect": {
+            "duplicate": true,
+            "status": "cancelled"
+          }
+        }
+      ],
+      "stock": {
+        "bun": "100.000000",
+        "meat": "10.000000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 2
+    },
+    {
+      "name": "19–22: отмена поступления отклоняется, если товар уже израсходован (RECEIPT_CANNOT_CANCEL)",
+      "steps": [
+        {
+          "op": "receipt",
+          "id": 10,
+          "lines": [
+            {
+              "product_id": "meat",
+              "qty": "5",
+              "unit": "кг",
+              "unit_price": "2500"
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "total": "12500.00"
+          }
+        },
+        {
+          "op": "sell",
+          "order_id": 70,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 30
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "cancel_receipt",
+          "id": 10,
+          "reason": "ошибочная накладная",
+          "expect": {
+            "error": "RECEIPT_CANNOT_CANCEL",
+            "short": [
+              "meat"
+            ]
+          }
+        }
+      ],
+      "stock": {
+        "bun": "70.000000",
+        "meat": "0.600000",
+        "cheese": "1400.000000",
+        "sauce": "4100.000000"
+      },
+      "ledger_len": 5,
+      "products": {
+        "bun": {
+          "unit": "шт",
+          "stock": "100"
+        },
+        "meat": {
+          "unit": "кг",
+          "stock": "0.1"
+        },
+        "cheese": {
+          "unit": "г",
+          "stock": "2000"
+        },
+        "sauce": {
+          "unit": "мл",
+          "stock": "5000"
+        }
+      }
+    },
+    {
+      "name": "19–22: некорректная карта (несовместимые единицы, слишком малое количество) ничего не списывает и попадает в предупреждение invalid_recipe",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 71,
+          "items": [
+            {
+              "dish_id": "odd",
+              "qty": 1
+            },
+            {
+              "dish_id": "tiny",
+              "qty": 1
+            },
+            {
+              "dish_id": "burger",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "deducted": {
+              "bun": "1",
+              "meat": "0.15",
+              "cheese": "20",
+              "sauce": "30"
+            },
+            "missing_recipe": [],
+            "invalid_recipe": [
+              "odd",
+              "tiny"
+            ]
+          }
+        },
+        {
+          "op": "order_info",
+          "order_id": 71,
+          "expect": {
+            "deducted": true,
+            "warning": {
+              "invalid_recipe": [
+                "odd",
+                "tiny"
+              ]
+            },
+            "auto_cancelled": false,
+            "voided": false,
+            "manual_required": false
+          }
+        },
+        {
+          "op": "status",
+          "dish_id": "odd",
+          "qty": 1,
+          "expect": {
+            "status": "invalid_recipe",
+            "short": []
+          }
+        }
+      ],
+      "stock": {
+        "bun": "99.000000",
+        "meat": "9.850000",
+        "cheese": "1980.000000",
+        "sauce": "4970.000000"
+      },
+      "ledger_len": 4,
+      "recipes": {
+        "burger": [
+          {
+            "product_id": "bun",
+            "qty": "1",
+            "unit": "шт"
+          },
+          {
+            "product_id": "meat",
+            "qty": "150",
+            "unit": "г"
+          },
+          {
+            "product_id": "cheese",
+            "qty": "20",
+            "unit": "г"
+          },
+          {
+            "product_id": "sauce",
+            "qty": "30",
+            "unit": "мл"
+          }
+        ],
+        "odd": [
+          {
+            "product_id": "meat",
+            "qty": "1",
+            "unit": "шт"
+          }
+        ],
+        "tiny": [
+          {
+            "product_id": "meat",
+            "qty": "0.0004",
+            "unit": "г"
+          }
+        ]
+      },
+      "raw_recipe": true
+    },
+    {
+      "name": "19–22: явная корректировка остатка (adjust): причина обязательна, не ниже нуля, повтор по ключу ничего не меняет",
+      "steps": [
+        {
+          "op": "adjust",
+          "key": "a1",
+          "product_id": "bun",
+          "delta": "-2",
+          "reason": "бой при хранении",
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "adjust",
+          "key": "a1",
+          "product_id": "bun",
+          "delta": "-2",
+          "reason": "бой при хранении",
+          "expect": {
+            "duplicate": true
+          }
+        },
+        {
+          "op": "adjust",
+          "key": "a2",
+          "product_id": "bun",
+          "delta": "-999",
+          "reason": "ошибка ввода",
+          "expect": {
+            "error": "INSUFFICIENT_STOCK"
+          }
+        },
+        {
+          "op": "adjust",
+          "key": "a3",
+          "product_id": "bun",
+          "delta": "0",
+          "reason": "нулевая поправка",
+          "expect": {
+            "error": "INVALID_LINE"
+          }
+        },
+        {
+          "op": "adjust",
+          "key": "a4",
+          "product_id": "bun",
+          "delta": "1",
+          "reason": "",
+          "expect": {
+            "error": "REASON_REQUIRED"
+          }
+        },
+        {
+          "op": "adjust",
+          "key": "a5",
+          "product_id": "meat",
+          "delta": "0.5",
+          "reason": "излишек при пересчёте",
+          "expect": {
+            "duplicate": false
+          }
+        }
+      ],
+      "stock": {
+        "bun": "98.000000",
+        "meat": "10.500000",
+        "cheese": "2000.000000",
+        "sauce": "5000.000000"
+      },
+      "ledger_len": 2
+    },
+    {
+      "name": "19–22: смена статуса станции (preparing, ready) не меняет склад; после начала приготовления отмена не возвращает продукты автоматически",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 72,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "advance",
+          "order_id": 72,
+          "to": "preparing",
+          "expect": {
+            "stock_changed": false
+          }
+        },
+        {
+          "op": "advance",
+          "order_id": 72,
+          "to": "ready",
+          "expect": {
+            "stock_changed": false
+          }
+        },
+        {
+          "op": "sell",
+          "order_id": 72,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "duplicate": true
+          }
+        },
+        {
+          "op": "cancel",
+          "order_id": 72,
+          "expect": {
+            "duplicate": false,
+            "restored": {},
+            "manual_required": true
+          }
+        }
+      ],
+      "stock": {
+        "bun": "98.000000",
+        "meat": "9.700000",
+        "cheese": "1960.000000",
+        "sauce": "4940.000000"
+      },
+      "ledger_len": 4
+    },
+    {
+      "name": "19–22: ключ идемпотентности привязан к содержимому (D8): то же содержимое — повтор, другое — IDEMPOTENCY_KEY_REUSED",
+      "steps": [
+        {
+          "op": "sell",
+          "order_id": 80,
+          "items": [
+            {
+              "dish_id": "burger",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "cancel",
+          "order_id": 80,
+          "cooking": true,
+          "expect": {
+            "manual_required": true
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 80,
+          "ref": "k1",
+          "reason": "булочки не вскрыты",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "restored": {
+              "bun": "1.000000"
+            }
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 80,
+          "ref": "k1",
+          "reason": "булочки не вскрыты",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "duplicate": true
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 80,
+          "ref": "k1",
+          "reason": "булочки не вскрыты",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 2
+            }
+          ],
+          "expect": {
+            "error": "IDEMPOTENCY_KEY_REUSED"
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 80,
+          "ref": "k1",
+          "reason": "другая причина",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": 1
+            }
+          ],
+          "expect": {
+            "error": "IDEMPOTENCY_KEY_REUSED"
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 80,
+          "ref": "k1",
+          "reason": "булочки не вскрыты",
+          "lines": [
+            {
+              "product_id": "sauce",
+              "qty": 10
+            }
+          ],
+          "expect": {
+            "error": "IDEMPOTENCY_KEY_REUSED"
+          }
+        },
+        {
+          "op": "return",
+          "order_id": 80,
+          "ref": "k2",
+          "reason": "слишком точно",
+          "lines": [
+            {
+              "product_id": "bun",
+              "qty": "0.0000004"
+            }
+          ],
+          "expect": {
+            "error": "INVALID_LINE"
+          }
+        },
+        {
+          "op": "writeoff",
+          "ref": "w1",
+          "product_id": "meat",
+          "qty": "0.1",
+          "reason": "порча партии",
+          "expect": {
+            "duplicate": false,
+            "written_off": "0.1"
+          }
+        },
+        {
+          "op": "writeoff",
+          "ref": "w1",
+          "product_id": "meat",
+          "qty": "0.1",
+          "reason": "порча партии",
+          "expect": {
+            "duplicate": true
+          }
+        },
+        {
+          "op": "writeoff",
+          "ref": "w1",
+          "product_id": "meat",
+          "qty": "0.2",
+          "reason": "порча партии",
+          "expect": {
+            "error": "IDEMPOTENCY_KEY_REUSED"
+          }
+        },
+        {
+          "op": "writeoff",
+          "ref": "w1",
+          "product_id": "cheese",
+          "qty": "0.1",
+          "reason": "порча партии",
+          "expect": {
+            "error": "IDEMPOTENCY_KEY_REUSED"
+          }
+        },
+        {
+          "op": "writeoff",
+          "ref": "w1",
+          "product_id": "meat",
+          "qty": "0.1",
+          "reason": "иная причина",
+          "expect": {
+            "error": "IDEMPOTENCY_KEY_REUSED"
+          }
+        },
+        {
+          "op": "adjust",
+          "key": "a1",
+          "product_id": "bun",
+          "delta": "5",
+          "reason": "найден остаток",
+          "expect": {
+            "duplicate": false
+          }
+        },
+        {
+          "op": "adjust",
+          "key": "a1",
+          "product_id": "bun",
+          "delta": "5",
+          "reason": "найден остаток",
+          "expect": {
+            "duplicate": true
+          }
+        },
+        {
+          "op": "adjust",
+          "key": "a1",
+          "product_id": "bun",
+          "delta": "6",
+          "reason": "найден остаток",
+          "expect": {
+            "error": "IDEMPOTENCY_KEY_REUSED"
+          }
+        },
+        {
+          "op": "adjust",
+          "key": "a1",
+          "product_id": "meat",
+          "delta": "5",
+          "reason": "найден остаток",
+          "expect": {
+            "error": "IDEMPOTENCY_KEY_REUSED"
+          }
+        },
+        {
+          "op": "receipt",
+          "id": 10,
+          "lines": [
+            {
+              "product_id": "meat",
+              "qty": "1",
+              "unit": "кг",
+              "unit_price": "100"
+            }
+          ],
+          "expect": {
+            "duplicate": false,
+            "total": "100.00"
+          }
+        },
+        {
+          "op": "receipt",
+          "id": 10,
+          "lines": [
+            {
+              "product_id": "meat",
+              "qty": "1",
+              "unit": "кг",
+              "unit_price": "100"
+            }
+          ],
+          "expect": {
+            "duplicate": true
+          }
+        },
+        {
+          "op": "receipt",
+          "id": 10,
+          "lines": [
+            {
+              "product_id": "meat",
+              "qty": "2",
+              "unit": "кг",
+              "unit_price": "100"
+            }
+          ],
+          "expect": {
+            "error": "IDEMPOTENCY_KEY_REUSED"
+          }
+        }
+      ],
+      "stock": {
+        "bun": "104.000000",
+        "meat": "10.600000",
+        "cheese": "1960.000000",
+        "sauce": "4940.000000"
+      },
+      "ledger_len": 8
+    }
+  ],
+  "schema_version": 2,
+  "original_scenarios_count": 19,
+  "warehouse_19_22_added": [
+    "19–22: ключ идемпотентности привязан к содержимому (D8): то же содержимое — повтор, другое — IDEMPOTENCY_KEY_REUSED",
+    "19–22: некорректная карта (несовместимые единицы, слишком малое количество) ничего не списывает и попадает в предупреждение invalid_recipe",
+    "19–22: отмена поступления возвращает остаток, если товар не израсходован; повторная отмена ничего не меняет",
+    "19–22: отмена поступления отклоняется, если товар уже израсходован (RECEIPT_CANNOT_CANCEL)",
+    "19–22: смена статуса станции (preparing, ready) не меняет склад; после начала приготовления отмена не возвращает продукты автоматически",
+    "19–22: явная корректировка остатка (adjust): причина обязательна, не ниже нуля, повтор по ключу ничего не меняет"
+  ],
+  "d8_amended": [
+    "поступление увеличивает остаток один раз, суммирует строки",
+    "после начала приготовления возвращаются только указанные пригодные продукты, с причиной и в пределах списанного"
+  ]
+}

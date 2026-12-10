@@ -13,9 +13,10 @@ from ui_orders import OrdersPanel
 from ui_reports import ReportsPanel
 from ui_shift import ShiftPanel
 from ui_staff import StaffPanel
+from ui_warehouse import WarehousePanel
 
 SECTIONS = (("dashboard", "Главная"), ("cash", "Касса"), ("menu", "Управление меню"), ("categories", "Категории меню"),
-            ("staff", "Сотрудники"), ("shifts", "Кассовые смены"), ("orders", "История заказов"),
+            ("warehouse", "Склад"), ("staff", "Сотрудники"), ("shifts", "Кассовые смены"), ("orders", "История заказов"),
             ("stats", "Статистика"), ("settings", "Настройки"))
 
 
@@ -60,6 +61,7 @@ class AdminShell(ttk.Frame):
             "dashboard": lambda: DashboardPanel(self.content, self.db, auth),
             "menu": lambda: MenuSectionPanel(self.content, self.db, auth, on_menu_changed=self._menu_changed),
             "categories": lambda: CategoriesPanel(self.content, self.db, auth, on_menu_changed=self._menu_changed),
+            "warehouse": lambda: WarehousePanel(self.content, self.db, auth),
             "staff": lambda: StaffPanel(self.content, self.db, auth, current_user_id=self.profile["id"]),
             "shifts": lambda: ShiftPanel(self.content, self.db, auth, show_cashier=True),
             "orders": lambda: OrdersPanel(self.content, self.db, auth),

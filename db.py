@@ -103,9 +103,50 @@ RPC_ERRORS = {
     "NOT_ARCHIVED": ("invalid", "Удалить навсегда можно только блюдо из архива. Обновите список."),
     # Справочник категорий (sql/16_menu_categories.sql); CATEGORY_NOT_EMPTY разбирает _api_error (в details — счётчики)
     "CATEGORY_EXISTS": ("invalid", "Категория с таким названием уже есть."),
-    "CATEGORY_NOT_FOUND": ("invalid", "Такой категории нет. Выберите существующую — новые категории добавляет администратор."),
+    # Тот же message выдают категории меню (16) и категории склада (19), поэтому текст нейтральный
+    "CATEGORY_NOT_FOUND": ("invalid", "Категория не найдена. Обновите список."),
     # Отчёты (sql/14_reports_categories.sql)
     "INVALID_PERIOD": ("invalid", "Некорректный период (не больше 366 дней)."),
+    # Склад (sql/19_stock_core.sql, 20_stock_receipts.sql, 21_recipes_and_sales.sql). Тексты без SQLSTATE и внутренних кодов;
+    # ORDER_NOT_FOUND, ADMIN_REQUIRED, NOT_ALLOWED, NOT_AUTHENTICATED описаны выше. Коды инвентаризации (миграция 22) — вместе с её вкладкой.
+    # INSUFFICIENT_STOCK — единый текст; если сервер передал названия недостающих товаров (details), _api_error дописывает «Не хватает: ….»;
+    # при отказе оформления заказа create_order добавляет «Заказ не сохранён.»
+    "INSUFFICIENT_STOCK": ("stock", "Операция не выполнена: недостаточно продуктов на складе."),
+    "ORDER_NOT_SELLABLE": ("order_changed", "Операция недоступна для этого заказа. Обновите список."),
+    "ORDER_ITEMS_LOCKED": ("order_changed", "Операция недоступна для этого заказа. Обновите список."),
+    "WEB_ORDER_NOT_ACCEPTED": ("order_changed", "Операция недоступна для этого заказа. Обновите список."),
+    "ORDER_SOURCE_IMMUTABLE": ("order_changed", "Операция недоступна для этого заказа. Обновите список."),
+    "COOKING_MARK_IMMUTABLE": ("order_changed", "Операция недоступна для этого заказа. Обновите список."),
+    "PRODUCT_NOT_FOUND": ("invalid", "Товар не найден. Обновите список."),
+    "SUPPLIER_NOT_FOUND": ("invalid", "Поставщик не найден. Обновите список."),
+    "CONTACT_NOT_FOUND": ("invalid", "Контакт не найден. Обновите список."),
+    "RECEIPT_NOT_FOUND": ("invalid", "Накладная не найдена. Обновите список."),
+    "ITEM_NOT_FOUND": ("invalid", "Блюдо не найдено. Обновите список."),
+    "INGREDIENT_NOT_FOUND": ("invalid", "Ингредиент каталога не найден. Обновите список."),
+    "PRODUCT_NAME_TAKEN": ("invalid", "Товар с таким названием уже есть."),
+    "SUPPLIER_NAME_TAKEN": ("invalid", "Поставщик с таким названием уже есть."),
+    "CATEGORY_NAME_TAKEN": ("invalid", "Категория склада с таким названием уже есть."),
+    "UNIT_EXISTS": ("invalid", "Такая единица измерения уже есть."),
+    "INVALID_DATA": ("invalid", "Некорректные данные. Проверьте заполнение полей."),
+    "INVALID_LINE": ("invalid", "Некорректная строка (товар, количество или единица). Проверьте значения."),
+    "INVALID_DOC_DATE": ("invalid", "Дата документа — не позже завтрашнего дня и не старше года."),
+    "REASON_REQUIRED": ("invalid", "Причина — от 3 до 300 символов."),
+    "RECIPE_QTY_TOO_SMALL": ("invalid", "Количество слишком мало для единицы товара ({details}): не меньше 0,000001."),
+    "UNKNOWN_UNIT": ("invalid", "Неизвестная единица измерения."),
+    "UNIT_MISMATCH": ("invalid", "Единица несовместима с единицей хранения товара."),
+    "UNIT_LOCKED": ("invalid", "Единицу товара нельзя менять: есть движения, рецепты, черновики, цена или минимальный остаток."),
+    "UNIT_IN_USE": ("invalid", "Единицу товара нельзя менять: есть движения, рецепты, черновики, цена или минимальный остаток."),
+    "RECEIPT_NOT_DRAFT": ("invalid", "Накладная уже проведена или отменена — изменить её нельзя."),
+    "RECEIPT_IS_FROZEN": ("invalid", "Накладная уже проведена или отменена — изменить её нельзя."),
+    "RECEIPT_CANCELLED": ("invalid", "Накладная отменена."),
+    "RECEIPT_EMPTY": ("invalid", "В накладной нет строк."),
+    "RECEIPT_STALE": ("invalid", "Данные товара изменились после ввода строки. Сохраните черновик заново и повторите проведение."),
+    "RECEIPT_CANNOT_CANCEL": ("invalid", "Отмена невозможна: остаток по товарам стал бы отрицательным ({details})."),
+    "RECEIPT_IS_PERMANENT": ("invalid", "Накладную удалить нельзя."),
+    "SUPPLIER_INACTIVE": ("invalid", "Поставщик отключён."),
+    "PRODUCT_INACTIVE": ("invalid", "Товар отключён."),
+    "RETURN_EXCEEDS": ("invalid", "Нельзя вернуть больше, чем списано: {details}."),
+    "IDEMPOTENCY_KEY_REUSED": ("invalid", "Повтор операции с другими данными. Повторите действие заново."),
 }
 
 # Ошибки PostgreSQL без своего кода в message (например, нарушение ограничения таблицы).
@@ -117,6 +158,8 @@ PG_ERRORS = {
     "57014": (None, "Сервер не успел ответить. Попробуйте ещё раз."),
 }
 UNEXPECTED_ERROR = "Непредвиденная ошибка. Попробуйте ещё раз; если повторится — обратитесь к администратору."
+
+ORDER_NOT_SAVED = "Заказ не сохранён."  # добавляется к отказу по нехватке продуктов при оформлении заказа
 
 log = logging.getLogger(__name__)
 
@@ -298,7 +341,10 @@ def _api_error(e, default_text):
         return AppError(category_not_empty_text(e.details), "invalid")
     if e.message in RPC_ERRORS:
         code, text = RPC_ERRORS[e.message]
-        return AppError(text.format(details=e.details or ""), code)
+        text = text.format(details=e.details or "")
+        if e.message == "INSUFFICIENT_STOCK" and (e.details or "").strip():
+            text += f" Не хватает: {e.details.strip()}."       # сервер называет товары (при списании потерь — ещё и количества)
+        return AppError(text, code)
     if e.code == "23503" and "menu_items_category_fkey" in (e.message or ""):
         # Категорию удалили, пока блюдо сохранялось (гонка двух администраторов): сырую ошибку ключа не показываем
         return AppError("Категория блюда была удалена или изменена. Обновите список и выберите категорию снова.", "invalid")
@@ -317,6 +363,462 @@ def unexpected_error(e):
     """Непредвиденное исключение в фоновом запросе -> AppError без технических подробностей."""
     log.exception("Непредвиденная ошибка в фоновом запросе", exc_info=e)
     return AppError(UNEXPECTED_ERROR)
+
+
+def _probe_exists(call):
+    """Диагностика: True, если вызов не привёл к ответу «нет такой функции, таблицы или столбца» (PGRST202, PGRST205, 42703, 42P01).
+
+    Любая другая ошибка сервера (нет прав, неверные данные) означает «объект есть». Это подсказка, а не доказательство применения миграции.
+    Нет связи — AppError с кодом network.
+    """
+    try:
+        call()
+    except PostgrestAPIError as e:
+        if e.code in ("PGRST202", "PGRST205", "42703", "42P01"):
+            return False
+    except httpx.HTTPError as e:
+        raise AppError(NO_NETWORK, "network") from e
+    return True
+
+
+# ---------- Склад: ввод, числа и проверка ответов (этап B; серверные правила — sql/19_stock_core.sql, 20_stock_receipts.sql) ----------
+# Единый текст для отсутствующих или недоступных складских функций (его же показывает панель «Склад»)
+WAREHOUSE_MISSING = "Склад ещё не развёрнут на сервере или доступен не полностью. Обратитесь к администратору."
+MAX_PRODUCT_NAME = 100       # _json_text(p_data, 'name', 100) в admin_save_stock_product
+MAX_PRODUCT_NOTE = 300       # _json_text(p_data, 'note', 300)
+MAX_CATEGORY_NAME = 50       # _json_text(p_data, 'name', 50) в admin_save_stock_category
+MAX_PRICE_REASON = 300       # причина в admin_set_purchase_price: 3–300 символов
+STOCK_QTY_PLACES = 6         # _scale_ok(min_stock, 6)
+STOCK_PRICE_PLACES = 8       # _scale_ok(price, 8)
+STOCK_LIMIT = Decimal("1000000000")   # значения строго меньше
+PRICE_HISTORY_LIMIT = 200    # p_limit для stock_price_history_list
+STOCK_NUMBER_RE = re.compile(r"(\d+)(?:[.,](\d+))?")
+
+
+def _parse_stock_decimal(text, places, empty_is_zero, label, noun):
+    """Число из поля ввода: от 0 и меньше 1 000 000 000, не более `places` знаков после запятой; пробелы и запятая допустимы."""
+    text = (text or "").replace(" ", "").replace("\u00a0", "").strip()
+    if not text:
+        if empty_is_zero:
+            return Decimal(0)
+        raise AppError(f"Введите {noun}.", "invalid")
+    match = STOCK_NUMBER_RE.fullmatch(text)
+    if not match or len(match.group(2) or "") > places:
+        raise AppError(f"{label} — число от 0, не более {places} знаков после запятой. Пример: 2,5", "invalid")
+    value = Decimal(f"{match.group(1)}.{match.group(2) or '0'}")
+    if value >= STOCK_LIMIT:
+        raise AppError(f"{label}: слишком большое значение (меньше 1 000 000 000).", "invalid")
+    return value
+
+
+def parse_min_stock(text):
+    """Минимальный остаток: пустое поле означает 0; до 6 знаков после запятой."""
+    return _parse_stock_decimal(text, STOCK_QTY_PLACES, True, "Минимальный остаток", "минимальный остаток")
+
+
+def parse_purchase_price(text):
+    """Закупочная цена за единицу хранения: от 0, до 8 знаков после запятой, поле обязательно."""
+    return _parse_stock_decimal(text, STOCK_PRICE_PLACES, False, "Цена", "цену")
+
+
+def json_number(value):
+    """Decimal -> int или float для JSON: supabase-py не сериализует Decimal, а сервер принимает в p_data только число.
+
+    Допустимые значения (меньше 10^9, до 6 знаков) безопасны для float; запись числа обязана совпасть со значением (без хвоста вида 0.30000000000000004).
+    """
+    value = Decimal(value)
+    if value == value.to_integral_value():
+        return int(value)
+    number = float(value)
+    if Decimal(repr(number)) != value:
+        raise AppError("Число слишком точное для отправки. Уменьшите число знаков после запятой.", "invalid")
+    return number
+
+
+def fmt_decimal(value):
+    """Число для показа: без экспоненты и без хвостовых нулей (80.00000000 -> 80, 0.00008 -> 0.00008)."""
+    text = format(Decimal(value), "f")
+    if "." in text:
+        text = text.rstrip("0").rstrip(".")
+    return text or "0"
+
+
+def fmt_price(value):
+    """Закупочная цена для показа: до 8 знаков без хвостовых нулей; нет цены — «—»."""
+    return "—" if value is None else fmt_decimal(value)
+
+
+def check_stock_product(name, note):
+    """Название и примечание складского товара после проверки: (имя, примечание)."""
+    name, note = (name or "").strip(), (note or "").strip()
+    if not name:
+        raise AppError("Введите название товара.", "invalid")
+    if len(name) > MAX_PRODUCT_NAME:
+        raise AppError(f"Название не длиннее {MAX_PRODUCT_NAME} символов.", "invalid")
+    if len(note) > MAX_PRODUCT_NOTE:
+        raise AppError(f"Примечание не длиннее {MAX_PRODUCT_NOTE} символов.", "invalid")
+    return name, note
+
+
+def check_stock_category_name(name):
+    name = (name or "").strip()
+    if not name:
+        raise AppError("Введите название категории.", "invalid")
+    if len(name) > MAX_CATEGORY_NAME:
+        raise AppError(f"Название категории не длиннее {MAX_CATEGORY_NAME} символов.", "invalid")
+    return name
+
+
+def check_price_reason(reason):
+    reason = (reason or "").strip()
+    if not 3 <= len(reason) <= MAX_PRICE_REASON:
+        raise AppError(f"Причина — от 3 до {MAX_PRICE_REASON} символов.", "invalid")
+    return reason
+
+
+def _is_number(value):
+    return type(value) in (int, float) and value == value and value not in (float("inf"), float("-inf"))
+
+
+def _stock_decimal(value):
+    return Decimal(str(value))
+
+
+def _unexpected_stock_answer():
+    return AppError("Сервер вернул неожиданный ответ. Обновите список.")
+
+
+def _check_stock_products(rows):
+    """Товары из stock_products_list: числа -> Decimal; неверная форма ответа — «неожиданный ответ»."""
+    if not isinstance(rows, list):
+        raise _unexpected_stock_answer()
+    result = []
+    for row in rows:
+        if not (isinstance(row, dict) and type(row.get("id")) is int and isinstance(row.get("name"), str)
+                and isinstance(row.get("unit"), str)
+                and (row.get("category_id") is None or type(row.get("category_id")) is int)
+                and (row.get("category") is None or isinstance(row.get("category"), str))
+                and _is_number(row.get("stock")) and _is_number(row.get("min_stock"))
+                and (row.get("purchase_price") is None or _is_number(row.get("purchase_price")))
+                and type(row.get("active")) is bool and type(row.get("low")) is bool
+                and (row.get("note") is None or isinstance(row.get("note"), str))):
+            raise _unexpected_stock_answer()
+        result.append({**row, "stock": _stock_decimal(row["stock"]), "min_stock": _stock_decimal(row["min_stock"]),
+                       "purchase_price": None if row["purchase_price"] is None else _stock_decimal(row["purchase_price"]),
+                       "note": row.get("note") or ""})
+    return result
+
+
+def _check_stock_units(rows):
+    if not isinstance(rows, list) or not all(isinstance(r, dict) and isinstance(r.get("code"), str) and r["code"]
+                                             and isinstance(r.get("dimension"), str) for r in rows):
+        raise _unexpected_stock_answer()
+    return rows
+
+
+def _check_stock_categories(rows):
+    """Категории склада; число товаров (`products`) необязательно: колонку с ним интерфейс показывает, только если оно пришло."""
+    if not isinstance(rows, list) or not all(
+            isinstance(r, dict) and type(r.get("id")) is int and isinstance(r.get("name"), str) and type(r.get("active")) is bool
+            and (r.get("products") is None or type(r.get("products")) is int) for r in rows):
+        raise _unexpected_stock_answer()
+    return rows
+
+
+def _check_price_history(rows):
+    if not isinstance(rows, list):
+        raise _unexpected_stock_answer()
+    result = []
+    for row in rows:
+        if not (isinstance(row, dict) and type(row.get("id")) is int and isinstance(row.get("source"), str)
+                and (row.get("price") is None or _is_number(row.get("price")))
+                and (row.get("receipt_id") is None or type(row.get("receipt_id")) is int)
+                and (row.get("reason") is None or isinstance(row.get("reason"), str))
+                and isinstance(row.get("set_at"), str)
+                and (row.get("set_by_name") is None or isinstance(row.get("set_by_name"), str))):
+            raise _unexpected_stock_answer()
+        result.append({**row, "price": None if row["price"] is None else _stock_decimal(row["price"])})
+    return result
+
+
+# ---------- Склад: поставщики и поступления (этап C; серверные правила — sql/19_stock_core.sql и 20_stock_receipts.sql) ----------
+RECEIPT_LIST_LIMIT = 100       # p_limit для admin_receipts_list (сервер допускает до 500)
+MAX_DOC_NUMBER = 40            # stock_receipts.doc_number
+MAX_RECEIPT_COMMENT = 500      # stock_receipts.comment
+MAX_RECEIPT_LINES = 100        # _receipt_norm_lines: от 1 до 100 строк
+MAX_UNIT_CODE = 10             # _json_text(e, 'unit', 10)
+RECEIPT_QTY_PLACES = 6         # количество строки — до 6 знаков
+RECEIPT_PRICE_PLACES = 4       # цена за единицу документа — до 4 знаков
+MAX_SUPPLIER_NAME = 100
+MAX_SUPPLIER_COMMENT = 500
+MAX_CONTACT_VALUE = 200
+MAX_CONTACT_NOTE = 200
+RECEIPT_STATUSES = ("draft", "confirmed", "cancelled")
+CONTACT_KINDS = ("person", "phone", "email", "address", "other")
+
+
+def parse_receipt_qty(text):
+    """Количество строки накладной: больше 0, до 6 знаков после запятой, меньше 1 000 000 000."""
+    value = _parse_stock_decimal(text, RECEIPT_QTY_PLACES, False, "Количество", "количество")
+    if value <= 0:
+        raise AppError("Количество должно быть больше нуля.", "invalid")
+    return value
+
+
+def parse_unit_price(text):
+    """Цена за единицу документа: от 0, до 4 знаков после запятой, меньше 1 000 000 000."""
+    return _parse_stock_decimal(text, RECEIPT_PRICE_PLACES, False, "Цена", "цену")
+
+
+def parse_doc_date(text):
+    """Дата документа: «ДД.ММ.ГГГГ» или «ГГГГ-ММ-ДД»; пустое поле — None (допустимый диапазон проверяет сервер, INVALID_DOC_DATE)."""
+    text = (text or "").strip()
+    if not text:
+        return None
+    for fmt in ("%d.%m.%Y", "%Y-%m-%d"):
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            pass
+    raise AppError("Дата — в формате ДД.ММ.ГГГГ, например 05.11.2026.", "invalid")
+
+
+def fmt_doc_date(value):
+    """Дата документа из ответа сервера (ГГГГ-ММ-ДД) -> «ДД.ММ.ГГГГ»."""
+    try:
+        return datetime.strptime(str(value), "%Y-%m-%d").strftime("%d.%m.%Y")
+    except ValueError:
+        return str(value or "")
+
+
+def check_receipt_header(supplier_id, doc_number, comment):
+    """Реквизиты накладной: (поставщик, номер или None, комментарий)."""
+    if type(supplier_id) is not int:
+        raise AppError("Выберите поставщика.", "invalid")
+    doc_number, comment = (doc_number or "").strip(), (comment or "").strip()
+    if len(doc_number) > MAX_DOC_NUMBER:
+        raise AppError(f"Номер документа не длиннее {MAX_DOC_NUMBER} символов.", "invalid")
+    if len(comment) > MAX_RECEIPT_COMMENT:
+        raise AppError(f"Комментарий не длиннее {MAX_RECEIPT_COMMENT} символов.", "invalid")
+    return supplier_id, doc_number or None, comment
+
+
+def check_supplier(name, comment):
+    name, comment = (name or "").strip(), (comment or "").strip()
+    if not name:
+        raise AppError("Введите название поставщика.", "invalid")
+    if len(name) > MAX_SUPPLIER_NAME:
+        raise AppError(f"Название не длиннее {MAX_SUPPLIER_NAME} символов.", "invalid")
+    if len(comment) > MAX_SUPPLIER_COMMENT:
+        raise AppError(f"Комментарий не длиннее {MAX_SUPPLIER_COMMENT} символов.", "invalid")
+    return name, comment
+
+
+def check_supplier_contact(kind, value, note):
+    value, note = (value or "").strip(), (note or "").strip()
+    if kind not in CONTACT_KINDS:
+        raise AppError("Выберите вид контакта.", "invalid")
+    if not value:
+        raise AppError("Введите значение контакта.", "invalid")
+    if len(value) > MAX_CONTACT_VALUE:
+        raise AppError(f"Значение контакта не длиннее {MAX_CONTACT_VALUE} символов.", "invalid")
+    if len(note) > MAX_CONTACT_NOTE:
+        raise AppError(f"Примечание не длиннее {MAX_CONTACT_NOTE} символов.", "invalid")
+    return kind, value, note
+
+
+def _line_number(value, places, positive, label):
+    """Число строки накладной (Decimal): знаки, знак числа и верхняя граница; иначе AppError до запроса."""
+    if isinstance(value, bool) or not isinstance(value, (Decimal, int, str)):
+        raise AppError(f"{label}: некорректное значение.", "invalid")
+    try:
+        number = Decimal(str(value).replace(",", "."))
+    except ArithmeticError:
+        raise AppError(f"{label}: некорректное значение.", "invalid") from None
+    exponent = number.normalize().as_tuple().exponent
+    if not number.is_finite() or (positive and number <= 0) or number < 0 or number >= STOCK_LIMIT or (isinstance(exponent, int) and -exponent > places):
+        raise AppError(f"{label}: число {'больше нуля' if positive else 'не меньше нуля'}, не более {places} знаков после запятой.", "invalid")
+    return number
+
+
+def receipt_lines_payload(lines):
+    """Строки накладной -> p_lines: [{product_id, qty, unit, unit_price}] (числа — JSON-числа). Проверка до запроса."""
+    if not isinstance(lines, (list, tuple)) or not 1 <= len(lines) <= MAX_RECEIPT_LINES:
+        raise AppError(f"В накладной должно быть от 1 до {MAX_RECEIPT_LINES} строк.", "invalid")
+    seen, payload = set(), []
+    for line in lines:
+        product_id, unit = line.get("product_id"), str(line.get("unit") or "").strip()
+        if type(product_id) is not int or not unit or len(unit) > MAX_UNIT_CODE:
+            raise AppError("Некорректная строка накладной: проверьте товар и единицу.", "invalid")
+        if product_id in seen:
+            raise AppError("Товар в накладной повторяется: один товар — одна строка.", "invalid")
+        seen.add(product_id)
+        qty = _line_number(line.get("qty"), RECEIPT_QTY_PLACES, True, "Количество")
+        price = _line_number(line.get("unit_price"), RECEIPT_PRICE_PLACES, False, "Цена")
+        payload.append({"product_id": product_id, "qty": json_number(qty), "unit": unit, "unit_price": json_number(price)})
+    return payload
+
+
+def _is_text_or_none(value):
+    return value is None or isinstance(value, str)
+
+
+def _check_suppliers(rows):
+    if not isinstance(rows, list):
+        raise _unexpected_stock_answer()
+    for row in rows:
+        if not (isinstance(row, dict) and type(row.get("id")) is int and isinstance(row.get("name"), str) and _is_text_or_none(row.get("comment"))
+                and type(row.get("active")) is bool and isinstance(row.get("contacts"), list)
+                and all(isinstance(c, dict) and type(c.get("id")) is int and isinstance(c.get("kind"), str) and isinstance(c.get("value"), str)
+                        and _is_text_or_none(c.get("note")) for c in row["contacts"])):
+            raise _unexpected_stock_answer()
+    return [{**row, "comment": row.get("comment") or "", "contacts": [{**c, "note": c.get("note") or ""} for c in row["contacts"]]} for row in rows]
+
+
+def _check_receipts(rows):
+    if not isinstance(rows, list):
+        raise _unexpected_stock_answer()
+    result = []
+    for row in rows:
+        if not (isinstance(row, dict) and type(row.get("id")) is int and type(row.get("supplier_id")) is int and isinstance(row.get("supplier"), str)
+                and _is_text_or_none(row.get("doc_number")) and isinstance(row.get("doc_date"), str) and row.get("status") in RECEIPT_STATUSES
+                and _is_number(row.get("total")) and isinstance(row.get("created_at"), str) and _is_text_or_none(row.get("confirmed_at"))):
+            raise _unexpected_stock_answer()
+        result.append({**row, "total": _stock_decimal(row["total"])})
+    return result
+
+
+def _check_receipt(data):
+    if not (isinstance(data, dict) and type(data.get("id")) is int and type(data.get("supplier_id")) is int and isinstance(data.get("supplier"), str)
+            and _is_text_or_none(data.get("doc_number")) and isinstance(data.get("doc_date"), str) and _is_text_or_none(data.get("comment"))
+            and data.get("status") in RECEIPT_STATUSES and _is_number(data.get("total")) and _is_text_or_none(data.get("cancel_reason"))
+            and isinstance(data.get("lines"), list)):
+        raise _unexpected_stock_answer()
+    lines = []
+    for line in data["lines"]:
+        if not (isinstance(line, dict) and type(line.get("product_id")) is int and isinstance(line.get("product"), str)
+                and isinstance(line.get("unit"), str) and isinstance(line.get("storage_unit"), str)
+                and all(_is_number(line.get(k)) for k in ("qty", "unit_price", "line_total", "qty_storage", "price_storage"))):
+            raise _unexpected_stock_answer()
+        lines.append({**line, **{k: _stock_decimal(line[k]) for k in ("qty", "unit_price", "line_total", "qty_storage", "price_storage")}})
+    return {**data, "total": _stock_decimal(data["total"]), "doc_number": data.get("doc_number") or "", "comment": data.get("comment") or "",
+            "cancel_reason": data.get("cancel_reason") or "", "lines": lines}
+
+
+def _check_supplier_summary(data):
+    if not (isinstance(data, dict) and _is_number(data.get("purchases_total")) and isinstance(data.get("receipts"), list)
+            and all(isinstance(r, dict) and type(r.get("id")) is int and r.get("status") in RECEIPT_STATUSES and _is_number(r.get("total"))
+                    for r in data["receipts"])):
+        raise _unexpected_stock_answer()
+    return {**data, "purchases_total": _stock_decimal(data["purchases_total"]),
+            "receipts": [{**r, "total": _stock_decimal(r["total"])} for r in data["receipts"]]}
+
+
+def _check_receipt_answer(data, *keys, status=None):
+    """Ответ создания, изменения, проведения и отмены накладной: номер, статус и (если есть в keys) итог и признак повтора."""
+    if not (isinstance(data, dict) and type(data.get("receipt_id")) is int and data.get("status") in RECEIPT_STATUSES
+            and ("total" not in keys or _is_number(data.get("total"))) and ("duplicate" not in keys or type(data.get("duplicate")) is bool)
+            and (status is None or data.get("status") == status)):
+        raise _unexpected_stock_answer()
+    return {**data, **({"total": _stock_decimal(data["total"])} if "total" in keys else {})}
+
+
+# ---------- Склад: технологические карты (этап D; серверные правила — sql/21_recipes_and_sales.sql) ----------
+MAX_RECIPE_LINES = 40           # admin_set_recipe: до 40 строк; пустой список очищает рецепт
+RECIPE_STATES = ("none", "invalid", "ok")
+
+
+def parse_recipe_qty(text):
+    """Количество ингредиента: больше 0, до 6 знаков после запятой (те же правила, что у строки накладной)."""
+    return parse_receipt_qty(text)
+
+
+def recipe_lines_payload(lines):
+    """Строки рецепта -> p_lines: [{product_id, qty, unit}]; пустой список допустим (рецепт очищается). Проверка до запроса."""
+    if not isinstance(lines, (list, tuple)) or len(lines) > MAX_RECIPE_LINES:
+        raise AppError(f"В рецепте не больше {MAX_RECIPE_LINES} строк.", "invalid")
+    seen, payload = set(), []
+    for line in lines:
+        product_id, unit = line.get("product_id"), str(line.get("unit") or "").strip()
+        if type(product_id) is not int or not unit or len(unit) > MAX_UNIT_CODE:
+            raise AppError("Некорректная строка рецепта: проверьте товар и единицу.", "invalid")
+        if product_id in seen:
+            raise AppError("Товар в рецепте повторяется: один товар — одна строка.", "invalid")
+        seen.add(product_id)
+        payload.append({"product_id": product_id, "qty": json_number(_line_number(line.get("qty"), RECEIPT_QTY_PLACES, True, "Количество")), "unit": unit})
+    return payload
+
+
+def _check_recipe(data):
+    """Рецепт блюда из admin_get_recipe: числа -> Decimal; `qty_storage` пуст, если единицы несовместимы."""
+    if not (isinstance(data, dict) and type(data.get("item_id")) is int and data.get("state") in RECIPE_STATES and isinstance(data.get("lines"), list)):
+        raise _unexpected_stock_answer()
+    lines = []
+    for line in data["lines"]:
+        if not (isinstance(line, dict) and type(line.get("product_id")) is int and isinstance(line.get("product"), str) and _is_number(line.get("qty"))
+                and isinstance(line.get("unit"), str) and isinstance(line.get("storage_unit"), str)
+                and (line.get("qty_storage") is None or _is_number(line.get("qty_storage")))):
+            raise _unexpected_stock_answer()
+        lines.append({**line, "qty": _stock_decimal(line["qty"]), "qty_storage": None if line["qty_storage"] is None else _stock_decimal(line["qty_storage"])})
+    return {**data, "lines": lines}
+
+
+def _check_recipe_cost(data):
+    """Оценка стоимости порции из admin_recipe_cost: cost пуст, если рецепта нет или он некорректен; complete = False — цена задана не у всех товаров."""
+    if not (isinstance(data, dict) and type(data.get("item_id")) is int and data.get("state") in RECIPE_STATES and type(data.get("complete")) is bool
+            and (data.get("cost") is None or _is_number(data.get("cost"))) and isinstance(data.get("lines"), list)):
+        raise _unexpected_stock_answer()
+    for line in data["lines"]:
+        if not (isinstance(line, dict) and type(line.get("product_id")) is int and isinstance(line.get("product"), str) and _is_number(line.get("qty_storage"))
+                and isinstance(line.get("storage_unit"), str) and (line.get("purchase_price") is None or _is_number(line.get("purchase_price")))
+                and (line.get("cost") is None or _is_number(line.get("cost")))):
+            raise _unexpected_stock_answer()
+    return {**data, "cost": None if data["cost"] is None else _stock_decimal(data["cost"])}
+
+
+# ---------- Склад: движения (этап E; серверные правила — sql/19_stock_core.sql и 21_recipes_and_sales.sql) ----------
+MOVEMENT_LIMIT = 200           # p_limit для stock_product_history (сервер допускает до 1000)
+MOVEMENT_KINDS = ("receipt", "receipt_cancel", "sale", "cancel", "return", "loss", "count", "adjust")   # CHECK stock_movements.kind
+
+
+def check_write_off_reason(reason):
+    reason = (reason or "").strip()
+    if not 3 <= len(reason) <= 300:
+        raise AppError("Причина — от 3 до 300 символов.", "invalid")
+    return reason
+
+
+def _check_movements(rows):
+    """История движений товара: числа -> Decimal; неизвестный вид движения — неожиданный ответ (подпись показывать нечем)."""
+    if not isinstance(rows, list):
+        raise _unexpected_stock_answer()
+    result = []
+    for row in rows:
+        if not (isinstance(row, dict) and type(row.get("id")) is int and isinstance(row.get("created_at"), str) and _is_number(row.get("delta"))
+                and _is_number(row.get("balance_after")) and row.get("kind") in MOVEMENT_KINDS
+                and (row.get("order_id") is None or type(row.get("order_id")) is int) and (row.get("ref_id") is None or type(row.get("ref_id")) is int)
+                and (row.get("reason") is None or isinstance(row.get("reason"), str)) and (row.get("unit_cost") is None or _is_number(row.get("unit_cost")))
+                and (row.get("actor_name") is None or isinstance(row.get("actor_name"), str)) and row.get("actor_kind") in ("user", "system")):
+            raise _unexpected_stock_answer()
+        cost = row["unit_cost"]
+        result.append({**row, "delta": _stock_decimal(row["delta"]), "balance_after": _stock_decimal(row["balance_after"]),
+                       "unit_cost": None if cost is None else _stock_decimal(cost)})
+    return result
+
+
+def _check_ledger(rows):
+    """Расхождения журнала и остатков (пустой список — всё сходится)."""
+    if not isinstance(rows, list):
+        raise _unexpected_stock_answer()
+    result = []
+    for row in rows:
+        if not (isinstance(row, dict) and type(row.get("product_id")) is int and isinstance(row.get("name"), str) and _is_number(row.get("stock"))
+                and _is_number(row.get("ledger")) and (row.get("last_balance") is None or _is_number(row.get("last_balance")))):
+            raise _unexpected_stock_answer()
+        last = row["last_balance"]
+        result.append({**row, "stock": _stock_decimal(row["stock"]), "ledger": _stock_decimal(row["ledger"]),
+                       "last_balance": None if last is None else _stock_decimal(last)})
+    return result
 
 
 class Database:
@@ -461,7 +963,10 @@ class Database:
             if e.code == "PGRST202":  # функции нет: миграция 11 не выполнена, надбавку считать негде
                 raise AppError("Надбавка 10% не настроена на сервере (не выполнена миграция 11). "
                                "Обратитесь к администратору.") from e
-            raise _api_error(e, "Заказ не сохранён") from e
+            error = _api_error(e, "Заказ не сохранён")
+            if error.code == "stock":  # единый текст склада + уточнение: при отказе заказ не создаётся целиком
+                error = AppError(f"{error} {ORDER_NOT_SAVED}", "stock")
+            raise error from e
         except httpx.HTTPError as e:
             # Ответ не получен: заказ мог сохраниться. Повтор с тем же request_id безопасен.
             raise AppError("Нет связи с сервером. Заказ не подтверждён — нажмите «Оформить» ещё раз.",
@@ -785,6 +1290,28 @@ class Database:
             raise AppError("Сервер вернул неожиданный ответ. Обновите список.")
         return data
 
+    # ---------- Склад и заказы (этап F; только вызовы существующих RPC миграции 21) ----------
+
+    def load_order_stock_info(self, order_id):
+        """Что склад сделал по заказу (order_stock_info; доступна кассиру по своему заказу и администратору): признаки списания, автовозврата,
+        начала приготовления и «нужен ручной возврат». Решает сервер, интерфейс ничего не вычисляет."""
+        data = self._rpc("order_stock_info", {"p_order_id": order_id}, "Не удалось получить сведения склада по заказу", WAREHOUSE_MISSING)
+        flags = ("deducted", "auto_cancelled", "voided", "cooking_started", "manual_required")
+        if (not isinstance(data, dict) or data.get("order_id") != order_id or any(type(data.get(k)) is not bool for k in flags)
+                or not (data.get("warning") is None or isinstance(data.get("warning"), dict))):
+            raise _unexpected_stock_answer()
+        return data
+
+    def return_stock(self, op_key, order_id, product_id, qty_text, reason):
+        """Возврат продуктов по заказу (stock_return_selected, только администратор): одна строка {product_id, qty}, количество — в единице хранения
+        товара, до 6 знаков; причина 3–300. op_key (uuid): тот же ключ и то же содержимое дают duplicate = True. Допустимое количество решает сервер."""
+        qty, reason = parse_receipt_qty(qty_text), check_write_off_reason(reason)
+        params = {"p_order_id": order_id, "p_op_key": str(op_key), "p_lines": [{"product_id": product_id, "qty": json_number(qty)}], "p_reason": reason}
+        data = self._rpc("stock_return_selected", params, "Возврат не выполнен", WAREHOUSE_MISSING)
+        if not (isinstance(data, dict) and data.get("order_id") == order_id and type(data.get("duplicate")) is bool):
+            raise _unexpected_stock_answer()
+        return {"order_id": order_id, "duplicate": data["duplicate"]}
+
     # ---------- Кассовые смены (миграция 12) ----------
 
     SHIFT_MISSING = "Кассовые смены не настроены на сервере (миграция 12). Обратитесь к администратору."
@@ -909,17 +1436,7 @@ class Database:
 
     def probe_features(self):
         """Какие миграции применены на сервере: {название: True/False}. Только чтение, без побочных действий."""
-        def exists(call):
-            try:
-                call()
-            except PostgrestAPIError as e:
-                if e.code in ("PGRST202", "PGRST205", "42703", "42P01"):
-                    return False
-                # Любая другая ошибка (например, нет прав) — функция на сервере есть
-            except httpx.HTTPError as e:
-                raise AppError(NO_NETWORK, "network") from e
-            return True
-
+        exists = _probe_exists
         now = datetime.now().astimezone()
         rpc = lambda name, params: (lambda: self.client.rpc(name, params).execute())  # noqa: E731
         return {
@@ -932,6 +1449,214 @@ class Database:
                 "p_from": (now - timedelta(hours=1)).isoformat(), "p_to": now.isoformat()})),
             "16 Категории меню": exists(lambda: self.client.table("menu_categories").select("name").limit(1).execute()),
         }
+
+    def probe_warehouse(self):
+        """Диагностика склада: {"19": bool, "20": bool, "21": bool}. Только чтение, без побочных действий.
+
+        Это подсказка, а не доказательство применения миграций: найденная функция не говорит о версии файла, триггерах и правах
+        (достоверная проверка — sql/deploy/21_postcheck.sql на стороне владельца базы). Каждый вызов передаёт полный набор параметров:
+        без обязательного параметра сервер отвечает «функции нет». Для 21 нужны оба признака — функция и столбцы orders.
+        """
+        rpc = lambda name, params: (lambda: self.client.rpc(name, params).execute())  # noqa: E731
+        core = _probe_exists(rpc("admin_list_units", {}))
+        receipts = _probe_exists(rpc("admin_receipts_list", {}))
+        recipes = _probe_exists(rpc("admin_get_recipe", {"p_item_id": 0}))
+        order_columns = _probe_exists(lambda: self.client.table("orders").select("source, cooking_started_at").limit(1).execute())
+        return {"19": core, "20": receipts, "21": recipes and order_columns}
+
+    # ---------- Склад: товары, единицы, категории, цены (этап B; только вызовы существующих RPC миграций 19 и 20) ----------
+
+    def load_stock_units(self):
+        """Единицы измерения [{code, dimension, to_base}] (admin_list_units)."""
+        return _check_stock_units(self._rpc("admin_list_units", {}, "Не удалось загрузить единицы измерения", WAREHOUSE_MISSING))
+
+    def load_stock_categories(self):
+        """Категории склада [{id, name, sort, active, products?}] (admin_list_stock_categories); `products` — число товаров, если сервер его передал."""
+        return _check_stock_categories(
+            self._rpc("admin_list_stock_categories", {}, "Не удалось загрузить категории", WAREHOUSE_MISSING))
+
+    def load_stock_products(self):
+        """Все складские товары (stock_products_list без фильтра): остаток, минимум и цена — Decimal; `low` решает сервер."""
+        return _check_stock_products(
+            self._rpc("stock_products_list", {"p_only_low": False}, "Не удалось загрузить товары", WAREHOUSE_MISSING))
+
+    SAVE_PRODUCT_KEYS = ("name", "unit", "category_id", "min_stock", "note", "active")
+
+    def save_stock_product(self, product_id, data):
+        """admin_save_stock_product: product_id None — создание. data — только ключи SAVE_PRODUCT_KEYS; min_stock — Decimal."""
+        unknown = set(data) - set(self.SAVE_PRODUCT_KEYS)
+        if unknown:
+            raise ValueError(f"Неизвестные поля товара: {sorted(unknown)}")
+        payload = {key: (json_number(value) if key == "min_stock" else value) for key, value in data.items()}
+        answer = self._rpc("admin_save_stock_product", {"p_id": product_id, "p_data": payload},
+                           "Товар не сохранён", WAREHOUSE_MISSING)
+        if not isinstance(answer, dict) or type(answer.get("product_id")) is not int:
+            raise AppError("Сервер вернул неожиданный ответ. Обновите список.")
+        return answer["product_id"]
+
+    def add_stock_product(self, name, unit, category_id, min_stock_text, note):
+        """Новый товар: в запросе только name, unit, category_id, min_stock, note — остатка и цены нет (остаток нового товара 0)."""
+        name, note = check_stock_product(name, note)
+        if not (unit or "").strip():
+            raise AppError("Выберите единицу измерения.", "invalid")
+        return self.save_stock_product(None, {"name": name, "unit": unit.strip(), "category_id": category_id,
+                                              "min_stock": parse_min_stock(min_stock_text), "note": note})
+
+    def update_stock_product(self, product_id, name, category_id, min_stock_text, note):
+        """Изменение товара: name, category_id, min_stock, note (единица, активность и привязка к каталогу не отправляются)."""
+        name, note = check_stock_product(name, note)
+        return self.save_stock_product(product_id, {"name": name, "category_id": category_id,
+                                                    "min_stock": parse_min_stock(min_stock_text), "note": note})
+
+    def set_stock_product_active(self, product_id, active):
+        return self.save_stock_product(product_id, {"active": bool(active)})
+
+    def set_purchase_price(self, product_id, price_text, reason):
+        """Ручная закупочная цена (за единицу хранения). Возвращает {product_id, price, effective_price}: действующая цена может отличаться от введённой."""
+        price, reason = parse_purchase_price(price_text), check_price_reason(reason)
+        answer = self._rpc("admin_set_purchase_price", {"p_product_id": product_id, "p_price": fmt_decimal(price), "p_reason": reason},
+                           "Цена не сохранена", WAREHOUSE_MISSING)
+        if (not isinstance(answer, dict) or type(answer.get("product_id")) is not int or not _is_number(answer.get("price"))
+                or not (answer.get("effective_price") is None or _is_number(answer.get("effective_price")))):
+            raise AppError("Сервер вернул неожиданный ответ. Обновите список.")
+        effective = answer["effective_price"]
+        return {"product_id": answer["product_id"], "price": _stock_decimal(answer["price"]),
+                "effective_price": None if effective is None else _stock_decimal(effective)}
+
+    def load_price_history(self, product_id):
+        """История цен товара (stock_price_history_list): новые первыми, не больше PRICE_HISTORY_LIMIT записей."""
+        return _check_price_history(self._rpc("stock_price_history_list", {"p_product_id": product_id, "p_limit": PRICE_HISTORY_LIMIT},
+                                              "Не удалось загрузить историю цен", WAREHOUSE_MISSING))
+
+    def save_stock_category(self, category_id, name):
+        """Создание (category_id None) и переименование категории склада: в данных только name (active и sort не отправляются). Удаления нет."""
+        name = check_stock_category_name(name)
+        answer = self._rpc("admin_save_stock_category", {"p_id": category_id, "p_data": {"name": name}},
+                           "Категория не сохранена", WAREHOUSE_MISSING)
+        if not isinstance(answer, dict) or type(answer.get("category_id")) is not int:
+            raise AppError("Сервер вернул неожиданный ответ. Обновите список.")
+        return answer["category_id"]
+
+    # ---------- Склад: поставщики и поступления (этап C; только вызовы существующих RPC миграций 19 и 20) ----------
+
+    def load_suppliers(self):
+        """Поставщики [{id, name, comment, active, contacts[{id, kind, value, note}]}] (admin_list_suppliers)."""
+        return _check_suppliers(self._rpc("admin_list_suppliers", {}, "Не удалось загрузить поставщиков", WAREHOUSE_MISSING))
+
+    def _save_supplier(self, supplier_id, payload):
+        answer = self._rpc("admin_save_supplier", {"p_id": supplier_id, "p_data": payload}, "Поставщик не сохранён", WAREHOUSE_MISSING)
+        if not isinstance(answer, dict) or type(answer.get("supplier_id")) is not int:
+            raise _unexpected_stock_answer()
+        return answer["supplier_id"]
+
+    def save_supplier(self, supplier_id, name, comment):
+        """Создание (supplier_id None) и изменение поставщика: в данных только name и comment."""
+        name, comment = check_supplier(name, comment)
+        return self._save_supplier(supplier_id, {"name": name, "comment": comment})
+
+    def set_supplier_active(self, supplier_id, active):
+        """Отключение и включение поставщика (удаления поставщиков нет): в данных только active."""
+        return self._save_supplier(supplier_id, {"active": bool(active)})
+
+    def save_supplier_contact(self, supplier_id, contact_id, kind, value, note):
+        """Контакт поставщика: создание (contact_id None) или изменение; в данных kind, value, note."""
+        kind, value, note = check_supplier_contact(kind, value, note)
+        answer = self._rpc("admin_save_supplier_contact", {"p_supplier_id": supplier_id, "p_id": contact_id,
+                                                           "p_data": {"kind": kind, "value": value, "note": note}},
+                           "Контакт не сохранён", WAREHOUSE_MISSING)
+        if not isinstance(answer, dict) or type(answer.get("contact_id")) is not int:
+            raise _unexpected_stock_answer()
+        return answer["contact_id"]
+
+    def delete_supplier_contact(self, contact_id):
+        """Удаление контакта (единственное удаление в складском интерфейсе; интерфейс требует подтверждения)."""
+        answer = self._rpc("admin_delete_supplier_contact", {"p_id": contact_id}, "Контакт не удалён", WAREHOUSE_MISSING)
+        if not isinstance(answer, dict) or answer.get("deleted") is not True:
+            raise _unexpected_stock_answer()
+        return True
+
+    def load_supplier_summary(self, supplier_id):
+        """Итог закупок поставщика: {purchases_total: Decimal, receipts[...]} (только проведённые и отменённые накладные)."""
+        return _check_supplier_summary(self._rpc("supplier_summary", {"p_supplier_id": supplier_id}, "Не удалось загрузить итог закупок", WAREHOUSE_MISSING))
+
+    def load_receipts(self, supplier_id=None, status=None, date_from=None, date_to=None):
+        """Накладные (admin_receipts_list), новые первыми, не больше RECEIPT_LIST_LIMIT. Фильтры — None или значение; даты — date."""
+        if status is not None and status not in RECEIPT_STATUSES:
+            raise AppError("Неизвестный статус накладной.", "invalid")
+        if date_from is not None and date_to is not None and date_from > date_to:
+            raise AppError("Начало периода позже его конца.", "invalid")
+        params = {"p_supplier_id": supplier_id, "p_status": status, "p_from": date_from.isoformat() if date_from else None,
+                  "p_to": date_to.isoformat() if date_to else None, "p_limit": RECEIPT_LIST_LIMIT}
+        return _check_receipts(self._rpc("admin_receipts_list", params, "Не удалось загрузить накладные", WAREHOUSE_MISSING))
+
+    def load_receipt(self, receipt_id):
+        """Накладная со строками (admin_receipt_get); суммы и пересчёт в единицу хранения — как вернул сервер."""
+        return _check_receipt(self._rpc("admin_receipt_get", {"p_receipt_id": receipt_id}, "Не удалось загрузить накладную", WAREHOUSE_MISSING))
+
+    def _receipt_fields(self, supplier_id, doc_number, doc_date_text, comment, lines):
+        supplier_id, doc_number, comment = check_receipt_header(supplier_id, doc_number, comment)
+        doc_date = parse_doc_date(doc_date_text)
+        return {"p_supplier_id": supplier_id, "p_doc_number": doc_number, "p_doc_date": doc_date.isoformat() if doc_date else None,
+                "p_comment": comment, "p_lines": receipt_lines_payload(lines)}
+
+    def create_receipt(self, request_id, supplier_id, doc_number, doc_date_text, comment, lines):
+        """Новая накладная-черновик. request_id (uuid) защищает от повторной отправки: тот же ключ и то же содержимое — duplicate = True."""
+        params = {"p_request_id": str(request_id), **self._receipt_fields(supplier_id, doc_number, doc_date_text, comment, lines)}
+        return _check_receipt_answer(self._rpc("admin_create_receipt", params, "Накладная не сохранена", WAREHOUSE_MISSING), "total", "duplicate", status="draft")
+
+    def update_receipt_draft(self, receipt_id, supplier_id, doc_number, doc_date_text, comment, lines):
+        """Изменение черновика (ключ не нужен: строки заменяются целиком)."""
+        params = {"p_receipt_id": receipt_id, **self._receipt_fields(supplier_id, doc_number, doc_date_text, comment, lines)}
+        return _check_receipt_answer(self._rpc("admin_update_receipt_draft", params, "Накладная не сохранена", WAREHOUSE_MISSING), "total", status="draft")
+
+    def confirm_receipt(self, receipt_id):
+        """Проведение накладной; повтор безопасен (duplicate = True)."""
+        return _check_receipt_answer(self._rpc("admin_confirm_receipt", {"p_receipt_id": receipt_id}, "Накладная не проведена", WAREHOUSE_MISSING),
+                                     "total", "duplicate", status="confirmed")
+
+    def cancel_receipt(self, receipt_id, reason):
+        """Отмена накладной с причиной (3–300 символов); повтор безопасен. Проведённая накладная откатывается, если товар не израсходован."""
+        reason = check_price_reason(reason)
+        return _check_receipt_answer(self._rpc("admin_cancel_receipt", {"p_receipt_id": receipt_id, "p_reason": reason},
+                                               "Накладная не отменена", WAREHOUSE_MISSING), "duplicate", status="cancelled")
+
+    # ---------- Склад: технологические карты (этап D; только вызовы существующих RPC миграции 21) ----------
+
+    def load_recipe(self, item_id):
+        """Рецепт блюда (admin_get_recipe): {item_id, state, lines[{product_id, product, qty, unit, storage_unit, qty_storage}]}."""
+        return _check_recipe(self._rpc("admin_get_recipe", {"p_item_id": item_id}, "Не удалось загрузить рецепт", WAREHOUSE_MISSING))
+
+    def set_recipe(self, item_id, lines):
+        """Заменить рецепт блюда целиком (admin_set_recipe); пустой список очищает рецепт. Повтор безопасен: ключ не нужен."""
+        answer = self._rpc("admin_set_recipe", {"p_item_id": item_id, "p_lines": recipe_lines_payload(lines)}, "Рецепт не сохранён", WAREHOUSE_MISSING)
+        if not isinstance(answer, dict) or type(answer.get("item_id")) is not int or type(answer.get("lines")) is not int:
+            raise _unexpected_stock_answer()
+        return {"item_id": answer["item_id"], "lines": answer["lines"]}
+
+    def load_recipe_cost(self, item_id):
+        """Оценка стоимости порции по текущим закупочным ценам (admin_recipe_cost); это оценка, фактическая себестоимость продаж хранится в движениях."""
+        return _check_recipe_cost(self._rpc("admin_recipe_cost", {"p_item_id": item_id}, "Не удалось загрузить стоимость порции", WAREHOUSE_MISSING))
+
+    # ---------- Склад: движения (этап E; только вызовы существующих RPC миграций 19 и 21) ----------
+
+    def load_stock_movements(self, product_id):
+        """История движений товара (stock_product_history): новые первыми, не больше MOVEMENT_LIMIT записей. Других фильтров у сервера нет."""
+        return _check_movements(self._rpc("stock_product_history", {"p_product": product_id, "p_limit": MOVEMENT_LIMIT},
+                                          "Не удалось загрузить движения", WAREHOUSE_MISSING))
+
+    def check_stock_ledger(self):
+        """Сверка журнала и остатков (stock_ledger_check): только расхождения; пустой список — всё сходится."""
+        return _check_ledger(self._rpc("stock_ledger_check", {}, "Не удалось выполнить сверку", WAREHOUSE_MISSING))
+
+    def write_off_stock(self, op_key, product_id, qty_text, reason):
+        """Списание потерь (stock_write_off): op_key (uuid) защищает от повтора — тот же ключ и то же содержимое дают duplicate = True.
+        Количество — в единице хранения товара, до 6 знаков; причина 3–300 символов. Заказ не указывается."""
+        qty, reason = parse_receipt_qty(qty_text), check_write_off_reason(reason)
+        answer = self._rpc("stock_write_off", {"p_op_key": str(op_key), "p_product_id": product_id, "p_qty": json_number(qty), "p_reason": reason},
+                           "Списание не выполнено", WAREHOUSE_MISSING)
+        if not (isinstance(answer, dict) and type(answer.get("duplicate")) is bool and (answer["duplicate"] or _is_number(answer.get("written_off")))):
+            raise _unexpected_stock_answer()
+        return {"duplicate": answer["duplicate"], "written_off": None if answer["duplicate"] else _stock_decimal(answer["written_off"])}
 
     CATEGORIES_MISSING = ("Справочник категорий не настроен на сервере (не выполнена миграция 16). "
                           "Обратитесь к администратору.")

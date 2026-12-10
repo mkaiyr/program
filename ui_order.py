@@ -492,6 +492,9 @@ class OrderFrame(ttk.Frame):
             self.reload_menu()
         elif error.code == "network":
             messagebox.showerror("Нет связи", str(error), parent=self)
+        elif error.code == "stock":
+            # Продуктов не хватает: заказ не создан, корзина и ключ повтора остаются — кассир может убрать позиции и оформить снова
+            messagebox.showwarning("Не хватает продуктов", f"{error}\n\nИзмените состав заказа и нажмите «Оформить» ещё раз.", parent=self)
 
     def destroy(self):
         self.closed = True

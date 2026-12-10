@@ -12,11 +12,13 @@
 
 import threading
 import tkinter as tk
+import uuid
 from datetime import datetime, time, timedelta
 from tkinter import filedialog, messagebox, ttk
 
 import ui_theme as theme
-from db import ORDER_STATUSES, ORDERS_LIMIT, ROLE_TRANSITIONS, AppError, unexpected_error
+from db import (ORDER_STATUSES, ORDERS_LIMIT, ROLE_TRANSITIONS, AppError, check_write_off_reason, fmt_decimal, parse_receipt_qty,
+                unexpected_error)
 from money import SERVICE_PERCENT, fmt_money
 from reports import export_orders_csv, parse_date
 from ui_dialogs import FormDialog
@@ -24,6 +26,25 @@ from ui_dialogs import FormDialog
 ANY_STATUS = "Все статусы"
 VOID_FILTERS = {"Все заказы": None, "Без аннулированных": False, "Только аннулированные": True}
 STATUS_BY_LABEL = {label: key for key, label in ORDER_STATUSES.items()}
+
+# Склад (этап F): тексты по ответу order_stock_info; решает сервер, интерфейс ничего не вычисляет
+STOCK_RETURNED = "Продукты возвращены на склад."
+STOCK_MANUAL_ADMIN = "Приготовление уже началось: продукты автоматически не возвращены, их нужно вернуть вручную («Вернуть продукты…»)."
+STOCK_MANUAL_CASHIER = "Приготовление уже началось: для возврата продуктов обратитесь к администратору."
+RETURN_UNCONFIRMED_TEXT = ("Прошлая попытка вернуть продукты прервалась из-за связи — возврат мог выполниться.\n"
+                           "Проверьте историю движений на вкладке «Склад», чтобы не вернуть дважды.\n\nВыполнить текущий возврат как новый?")
+RETURN_DUPLICATE = "Этот возврат уже был выполнен ранее: повторно он не записан."
+
+
+def stock_note(info, is_admin):
+    """Пояснение для строки состояния после аннулирования: только по признакам из ответа сервера."""
+    if not info:
+        return ""
+    if info["auto_cancelled"]:
+        return STOCK_RETURNED
+    if info["manual_required"]:
+        return STOCK_MANUAL_ADMIN if is_admin else STOCK_MANUAL_CASHIER
+    return ""
 
 
 class OrdersMixin:
@@ -39,6 +60,7 @@ class OrdersMixin:
         self.closed = False          # окно уничтожено: результаты фоновых запросов игнорируются
         self.reload_pending = False  # обновление, запрошенное во время другого запроса
         self.deleted_window = None   # окно «Удалённые заказы» (администратор)
+        self.return_key = self.return_sig = self.return_unconfirmed = None   # ключ повторной отправки возврата продуктов
 
         self._setup_window()
         self._build()
@@ -115,6 +137,11 @@ class OrdersMixin:
             self.force_btn = ttk.Button(actions, text="Готов принудительно", style="Danger.TButton",
                                         command=self.force_ready)
             self.force_btn.pack(side="left", padx=12)
+        # Возврат продуктов по заказу (stock_return_selected): только администратор; допустимое количество проверяет сервер
+        self.return_btn = None
+        if self.is_admin:
+            self.return_btn = ttk.Button(actions, text="Вернуть продукты…", command=self.return_stock)
+            self.return_btn.pack(side="left")
         # Только выданный заказ; права (свои — кассиру, любые — администратору) проверяет сервер
         self.delete_btn = ttk.Button(actions, text="Удалить", command=self.delete_order)
         self.delete_btn.pack(side="right")
@@ -355,6 +382,8 @@ class OrdersMixin:
             can_force = (order is not None and order["status"] in ("accepted", "preparing") and not self.busy
                          and not voided)
             self.force_btn.config(state="normal" if can_force else "disabled")
+        if self.return_btn is not None:
+            self.return_btn.config(state="normal" if order is not None and not self.busy else "disabled")
         can_delete = order is not None and order["status"] == "completed" and not self.busy and not voided
         self.delete_btn.config(state="normal" if can_delete else "disabled")
         self.receipt_btn.config(state="normal" if order is not None else "disabled")
@@ -429,16 +458,98 @@ class OrdersMixin:
             if not 3 <= len(reason) <= 200:
                 return "Причина — от 3 до 200 символов."
             self._show_status("Аннулирование...", "gray")
-            self._run(lambda: self.db.void_order(order_id, reason),
-                      lambda r: self.reload(select_id=order_id, done_text=(
-                          f"Заказ № {order_id} аннулирован." if r["changed"] else f"Заказ № {order_id} уже аннулирован.")),
-                      self._handle_error)
+            self._run(lambda: self._void_and_check_stock(order_id, reason), lambda r: self._voided(order_id, r), self._handle_error)
             return None
 
         FormDialog(self, f"Аннулировать заказ № {order_id}", [("reason", "Причина:", "", False)], submit,
                    ok_text="Аннулировать", ok_style="Danger.TButton",
                    hint=f"Заказ на {fmt_money(order['total'])} останется в истории с причиной, "
                         "но не войдёт в выручку и пропадёт с экранов кухни и бара.")
+
+    def _void_and_check_stock(self, order_id, reason):
+        """Аннулировать и спросить у сервера, что сделал склад. Возврат продуктов выполняет триггер на сервере (если приготовление не начиналось);
+        здесь только чтение. Сбой чтения сведений не отменяет аннулирование."""
+        result = self.db.void_order(order_id, reason)
+        try:
+            info = self.db.load_order_stock_info(order_id)
+        except Exception:   # сведения необязательны: аннулирование уже выполнено, пояснение про склад просто не показывается
+            info = None
+        return result, info
+
+    def _voided(self, order_id, data):
+        result, info = data
+        text = f"Заказ № {order_id} аннулирован." if result["changed"] else f"Заказ № {order_id} уже аннулирован."
+        note = stock_note(info, self.is_admin)
+        self.reload(select_id=order_id, done_text=f"{text} {note}".strip())
+
+    # ---------- Возврат продуктов (администратор) ----------
+
+    def return_stock(self):
+        """Вернуть на склад часть продуктов по выбранному заказу. Сервер сам проверяет, сколько можно вернуть (RETURN_EXCEEDS)."""
+        if self.busy or not self.is_admin:
+            return
+        order = self.orders.get(self._selected_id())
+        if order is None:
+            return
+        order_id = order["id"]
+        self._show_status("Загрузка товаров...", "gray")
+        self._run(self.db.load_stock_products, lambda products: self._return_dialog(order_id, products), self._handle_error)
+
+    def _return_dialog(self, order_id, products):
+        self._show_status("")
+        products = sorted(products, key=lambda p: p["name"].casefold())
+        if not products:
+            self._show_status("На складе нет товаров: возвращать нечего.", "orange")
+            return
+        by_label = {f"{p['name']} ({p['unit']})": p for p in products}
+
+        def submit(v):
+            product = by_label.get(v["product"])
+            if product is None:
+                return "Выберите товар."
+            try:
+                qty = parse_receipt_qty(v["qty"])
+                reason = check_write_off_reason(v["reason"])
+            except AppError as e:
+                return str(e)
+            if not messagebox.askyesno("Вернуть продукты", f"Вернуть на склад {fmt_decimal(qty)} {product['unit']} товара «{product['name']}» "
+                                       f"по заказу № {order_id}?\n\nПричина: {reason}", parent=self):
+                return None
+            self._send_return(order_id, product, qty, reason, v)
+            return None
+
+        FormDialog(self, f"Возврат продуктов: заказ № {order_id}", [
+            ("product", "Товар:", "", False, list(by_label)), ("qty", "Количество:", "", False), ("reason", "Причина:", "", False)],
+            submit, ok_text="Вернуть",
+            hint="Количество — в единице хранения товара (указана в скобках), до 6 знаков. Больше, чем списано по заказу, сервер вернуть не даст.")
+
+    def _send_return(self, order_id, product, qty, reason, values):
+        signature = (order_id, product["id"], qty, reason)
+        if signature != self.return_sig:              # изменилось содержимое — это новая попытка с новым ключом
+            self.return_key = None
+        if self.return_key is None:
+            self.return_key = uuid.uuid4()
+        if self.return_unconfirmed is not None and self.return_key != self.return_unconfirmed:
+            if not messagebox.askyesno("Предыдущая попытка не подтверждена", RETURN_UNCONFIRMED_TEXT, parent=self):
+                return
+            self.return_unconfirmed = None
+        self.return_sig = signature
+        key = self.return_key
+        self._show_status("Возврат продуктов...", "gray")
+        self._run(lambda: self.db.return_stock(key, order_id, product["id"], values["qty"], values["reason"]),
+                  lambda r: self._returned(order_id, product, qty, r), lambda error: self._return_failed(key, error))
+
+    def _return_failed(self, key, error):
+        if error.code == "network":
+            self.return_unconfirmed = key             # ответа нет: возврат мог выполниться; повтор с тем же ключом безопасен
+        elif key == self.return_unconfirmed and error.code != "auth":
+            self.return_unconfirmed = None            # сервер ответил отказом: возврата с этим ключом нет
+        self._handle_error(error)
+
+    def _returned(self, order_id, product, qty, result):
+        self.return_key = self.return_sig = self.return_unconfirmed = None
+        text = RETURN_DUPLICATE if result["duplicate"] else f"Заказ № {order_id}: на склад возвращено {fmt_decimal(qty)} {product['unit']} («{product['name']}»)."
+        self.reload(select_id=order_id, done_text=text)
 
     # ---------- Удаление ----------
 

@@ -119,6 +119,8 @@ create function pg_temp.diffs_named(d jsonb) returns jsonb language sql as $$
 create function pg_temp.warn_eq(a jsonb, b jsonb, msg text) returns void language plpgsql as $$
 declare k text;
 begin
+  -- эталонная модель не моделирует закупочные цены: предупреждение no_price (у товара нет цены) здесь не сравнивается, оно проверено в 21_recipes_and_sales_checks.sql (D5)
+  if a is not null and jsonb_typeof(a) = 'object' then a := nullif(a - 'no_price', '{{}}'::jsonb); end if;
   if b is null or b = 'null'::jsonb then
     if a is not null and a <> 'null'::jsonb then raise exception 'FAIL: % — ожидалось отсутствие предупреждения, получено %', msg, a; end if;
     return;
@@ -185,7 +187,7 @@ def units_block():
 
 def scenario_sql(idx, sc):
     products = sc.get("products") or V["common"]["products"]
-    recipes = sc.get("recipes") or V["common"]["recipes"]
+    recipes = sc["recipes"] if "recipes" in sc else V["common"]["recipes"]   # явно пустой набор рецептов допустим
     steps = sc["steps"]
     dishes = list(recipes.keys())
     for st in steps:

@@ -30,6 +30,7 @@ end $$;
 create function pg_temp.prod(p_name text, p_unit text) returns bigint language sql as $$
   select (pg_temp.good(pg_temp.adm(format($q$select public.admin_save_stock_product(null, jsonb_build_object('name', %L, 'unit', %L))::text$q$, p_name, p_unit)), 'товар ' || p_name) ->> 'product_id')::bigint $$;
 create function pg_temp.seed(p_name text, p_qty numeric) returns void language sql as $$
+  select set_config('request.jwt.claims', '', true);   -- служебное движение: без пользователя (claims остаются в транзакции после вызовов под ролями)
   select public._stock_post(pg_temp.pid(p_name), p_qty, 'count', null, null, null, 'начальный остаток (тест)', null) $$;
 create function pg_temp.place(p_key text, p_json text) returns bigint language sql as $$
   select (pg_temp.good(pg_temp.cas(format($q$select public.place_order(%L::uuid, %L::jsonb, null)::text$q$, pg_temp.u(p_key), p_json)), 'заказ ' || p_key) ->> 'order_id')::bigint $$;
@@ -42,7 +43,7 @@ create function pg_temp.sup(p_name text) returns bigint language sql as $$
 create function pg_temp.rcpt(p_key text, p_sup bigint, p_date text, p_lines text) returns text language sql as $$
   select pg_temp.adm(format($q$select public.admin_create_receipt(%L::uuid, %s, null, %s, null, %L::jsonb)::text$q$, pg_temp.u(p_key), p_sup, p_date, p_lines)) $$;
 create function pg_temp.line(p_product text, p_qty text, p_unit text, p_price text) returns text language sql as $$
-  select format('[{"product_id":%s,"qty":%s,"unit":%L,"unit_price":%s}]', pg_temp.pid(p_product), p_qty, p_unit, p_price) $$;
+  select format('[{"product_id":%s,"qty":%s,"unit":"%s","unit_price":%s}]', pg_temp.pid(p_product), p_qty, p_unit, p_price) $$;
 
 -- ---------- Подготовка ----------
 select pg_temp.prod('Мука', 'кг'), pg_temp.prod('Яйцо', 'шт'), pg_temp.prod('Сахар', 'г');
@@ -357,7 +358,7 @@ begin
   perform pg_temp.ok((select count(*) from public.stock_movements where order_id = v_o and kind = 'sale' and actor = '00000000-0000-4000-8000-0000000000c1' and actor_kind = 'user'
                          and reason = 'продажа по заказу №' || v_o::text) = 3, 'продажа: автор — кассир, причина со ссылкой на заказ, order_id заполнен (3 товара)');
   perform pg_temp.ok((select actor is null and actor_kind = 'system' from public.stock_movements where reason = 'начальный остаток (тест)' order by id limit 1), 'служебное действие без пользователя помечено как system');
-  perform pg_temp.ok((select count(*) from public.stock_movements where kind = 'receipt' and ref_id is null) = 0 and (select count(*) from public.stock_movements where kind = 'count' and ref_id is null) = 0
+  perform pg_temp.ok((select count(*) from public.stock_movements where kind = 'receipt' and ref_id is null) = 0 and (select count(*) from public.stock_movements where kind = 'count' and ref_id is null and reason <> 'начальный остаток (тест)') = 0
                      and (select count(*) from public.stock_movements where kind in ('sale', 'cancel') and order_id is null and reason like '%заказ%') = 0, 'ссылка на документ есть у приходов, инвентаризаций, продаж и отмен');
   -- пустая причина у внутренней функции заменяется системной по виду движения
   perform public._stock_post(p, 1, 'loss', null, null, null, '   ', null);

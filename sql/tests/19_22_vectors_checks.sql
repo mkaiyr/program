@@ -82,6 +82,8 @@ create function pg_temp.diffs_named(d jsonb) returns jsonb language sql as $$
 create function pg_temp.warn_eq(a jsonb, b jsonb, msg text) returns void language plpgsql as $$
 declare k text;
 begin
+  -- эталонная модель не моделирует закупочные цены: предупреждение no_price (у товара нет цены) здесь не сравнивается, оно проверено в 21_recipes_and_sales_checks.sql (D5)
+  if a is not null and jsonb_typeof(a) = 'object' then a := nullif(a - 'no_price', '{}'::jsonb); end if;
   if b is null or b = 'null'::jsonb then
     if a is not null and a <> 'null'::jsonb then raise exception 'FAIL: % — ожидалось отсутствие предупреждения, получено %', msg, a; end if;
     return;
@@ -955,10 +957,7 @@ begin
   begin
     insert into public.stock_products (name, unit) values ('salt', public._unit_norm('кг'));
     perform public._stock_post(pg_temp.pid('salt'), 1::numeric, 'count', null, null, null, 'начальный остаток', null);
-    insert into public.menu_items (name, category, price, station) values ('burger', 'ВЕКТОР', 1000, 'kitchen');
-    insert into public.menu_items (name, category, price, station) values ('tea', 'ВЕКТОР', 1000, 'kitchen');
     insert into public.menu_items (name, category, price, station) values ('recipe_dummy', 'ВЕКТОР', 1000, 'kitchen');
-    j := pg_temp.good(pg_temp.adm(format($q$select public.admin_set_recipe(%s, %L::jsonb)::text$q$, pg_temp.did('burger'), format('[{"product_id":%s,"qty":1,"unit":"шт"},{"product_id":%s,"qty":150,"unit":"г"},{"product_id":%s,"qty":20,"unit":"г"},{"product_id":%s,"qty":30,"unit":"мл"}]', pg_temp.pid('bun'), pg_temp.pid('meat'), pg_temp.pid('cheese'), pg_temp.pid('sauce')))), 'карта burger');
     v_base := (select count(*) from public.stock_movements);
     -- шаг 1: recipe
     perform pg_temp.bad(pg_temp.adm(format($q$select public.admin_set_recipe(%s, %L::jsonb)::text$q$, pg_temp.did('recipe_dummy'), format('[{"product_id":%s,"qty":0.0004,"unit":"г"}]', pg_temp.pid('salt')))), 'RECIPE_QTY_TOO_SMALL', 'сценарий 22, шаг 1 (recipe)');

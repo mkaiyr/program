@@ -37,7 +37,7 @@ def same(got, want, path="") -> None:
 
 def run_scenario(test, V, sc):
     products = sc.get("products") or V["common"]["products"]
-    recipes = sc.get("recipes") or V["common"]["recipes"]
+    recipes = sc["recipes"] if "recipes" in sc else V["common"]["recipes"]
     w = im.Warehouse(products)
     for st in sc["steps"]:
         exp, role = st["expect"], st.get("role", "cashier")

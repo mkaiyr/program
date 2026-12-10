@@ -506,7 +506,11 @@ class AuditFollowups(unittest.TestCase):
         now = json.loads((ROOT / "docs" / "contracts" / "inventory_vectors.json").read_text(encoding="utf-8"))
         self.assertIn("d8_note", now)
         now.pop("d8_note")
-        head = subprocess.run(["git", "show", "HEAD:docs/contracts/inventory_vectors.json"], cwd=ROOT, capture_output=True, text=True)
+        # Первый контракт — версия из коммита, который добавил файл (а не HEAD: после коммита правки D8 HEAD уже содержит d8_note)
+        first = subprocess.run(["git", "log", "--format=%H", "--diff-filter=A", "--", "docs/contracts/inventory_vectors.json"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(first.returncode, 0, first.stderr)
+        commit = first.stdout.split()[-1]
+        head = subprocess.run(["git", "show", f"{commit}:docs/contracts/inventory_vectors.json"], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual(head.returncode, 0, head.stderr)
         self.assertEqual(json.loads(head.stdout), now)
 
